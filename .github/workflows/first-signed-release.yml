@@ -1,0 +1,123 @@
+name: First signed Planner Android release
+on:
+  workflow_run:
+    workflows: ["Planner Android CI and release"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Exact successful CI run for the approved first release
+        required: true
+        default: '50772989415'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: planner-android-first-signing
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.repository == 'usovox1-maker/Planner-Android' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: ${{ github.event.workflow_run.id || inputs.run_id }}
+      APPROVED_SHA: 030f5001c8e3ea13cc0bcc2fd7290fc265bc4249
+      APPROVED_RUN: '50772989415'
+      TAG: android-v1-16
+    steps:
+      - name: Verify the exact approved test run and ensure first release only
+        run: |
+          set -euo pipefail
+          test "$SOURCE_RUN" = "$APPROVED_RUN"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN")
+          jq -e --arg sha "$APPROVED_SHA" --arg repo "$GITHUB_REPOSITORY" '.head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success" and .workflow_id == 462301621 and .head_repository.full_name == $repo' <<< "$run" >/dev/null
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100")
+          jq -e '[.jobs[] | select(.conclusion == "success") | .name] | index("build") != null and index("device-tests (cover, 1080x2520)") != null and index("device-tests (unfolded, 1968x2184)") != null' <<< "$jobs" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq 'length')" = 0
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then echo "::error::Tag already exists; will not change identity"; exit 1; fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=planner-first-signing-recovery" --jq '.total_count')" = 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-native-release-unsigned
+          path: release-input
+          run-id: ${{ github.event.workflow_run.id || inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Create a new signing key, verify APK, encrypt its recoverable backup
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p release/public release/recovery
+          secret_dir=$(mktemp -d)
+          trap 'rm -rf "$secret_dir"' EXIT
+          export NATIVE_KEYSTORE_PASSWORD
+          NATIVE_KEYSTORE_PASSWORD=$(openssl rand -hex 32)
+          echo "::add-mask::$NATIVE_KEYSTORE_PASSWORD"
+          keytool -genkeypair -keystore "$secret_dir/planner-android.p12" -storetype PKCS12 -alias planner-android -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Planner Android' -storepass:env NATIVE_KEYSTORE_PASSWORD -keypass:env NATIVE_KEYSTORE_PASSWORD >/dev/null
+          printf '%s\n' "$NATIVE_KEYSTORE_PASSWORD" > "$secret_dir/signing-password.txt"
+          keytool -exportcert -keystore "$secret_dir/planner-android.p12" -alias planner-android -storepass:env NATIVE_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1 > "$secret_dir/certificate.sha256"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
+          "$bt/zipalign" -P 16 -f 4 release-input/app-release-unsigned.apk "$secret_dir/aligned.apk"
+          "$bt/apksigner" sign --ks "$secret_dir/planner-android.p12" --ks-key-alias planner-android --ks-pass env:NATIVE_KEYSTORE_PASSWORD --key-pass env:NATIVE_KEYSTORE_PASSWORD --out release/public/Planner.apk "$secret_dir/aligned.apk"
+          "$bt/apksigner" verify --print-certs release/public/Planner.apk > "$secret_dir/apk-certificate.txt"
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$secret_dir/apk-certificate.txt" | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$(cat "$secret_dir/certificate.sha256")"
+          "$bt/zipalign" -c -P 16 4 release/public/Planner.apk
+          "$bt/aapt" dump badging release/public/Planner.apk > "$secret_dir/badging.txt"
+          grep -q "name='ru.planner.android' versionCode='16' versionName='1.2.0'" "$secret_dir/badging.txt"
+          if grep -q '^application-debuggable' "$secret_dir/badging.txt"; then exit 1; fi
+          (cd release/public && sha256sum Planner.apk > Planner.apk.sha256)
+          cp "$secret_dir/certificate.sha256" release/public/Planner-certificate.sha256
+          cat > "$secret_dir/recovery-cert.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIENzCCAp+gAwIBAgIUWoCLY2CPbK7soFgFncXH3jI2WBswDQYJKoZIhvcNAQEL
+          BQAwKzEpMCcGA1UEAwwgUGxhbm5lciBBbmRyb2lkIHNpZ25pbmcgcmVjb3Zlcnkw
+          HhcNMjYxMjIxMDk1ODQ3WhcNMzYxMjE4MDk1ODQ3WjArMSkwJwYDVQQDDCBQbGFu
+          bmVyIEFuZHJvaWQgc2lnbmluZyByZWNvdmVyeTCCAaIwDQYJKoZIhvcNAQEBBQAD
+          ggGPADCCAYoCggGBAKl7LYRkZv/PSCaOwfoZiNpk7tuogVYSXuvLXj+veuOduOEZ
+          su1KRLTqs3YaggGRu2nDWwtZKx4L+imyJI3+rJPqSJ1oHJqCivX9J1qQy9s5Tf1R
+          eV1hVWb+UkAbTDGax4dakDYMOA7/NzSoYbKZAvJiVRgQC0jP/v9PQPWIctZzZjs1
+          XLK4O2r0NdKzwgTSCpC/BDZN8l/Zc04k5BcAKYrZUTsbJkEMrqt1Bf1SAUjb/ANI
+          MRtEmCEsJ7ra11ufwVHgbj7OmUHdhKoLHeBREffscJ+P8YpqKKL4evb+OhxttW09
+          N66AnWjqelV4vd1mt68seen7q1uWONOVm9JdrGZIgo3M2GA/nylLTzIdpGpbF1Ec
+          nmL0G55ihFmiuLdz6Ltb7/DpUKTMY+2k3OPHu2lWg19FaTu/62L6YrG2SOp35gFl
+          rtrSNuVxTuBAHKi/ruj7nLTpvpUQqMkDi3BCOfBlmwC27dCWSbdldOEcbRsBTR1p
+          zxrq8aqpFhEvSIvMYQIDAQABo1MwUTAdBgNVHQ4EFgQU9Ts4sCMZGDSBFL1FRTm7
+          mzasLIQwHwYDVR0jBBgwFoAU9Ts4sCMZGDSBFL1FRTm7mzasLIQwDwYDVR0TAQH/
+          BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEALSNvuPrTp1Zh1HNUpcHTz+env9Og
+          M3Yvu+Kn4RHRF1XqIHGoeHrpv56LoBN4QrfXJvV5wLNvQ+ymQ8VYV6Wzd/gPOQ+H
+          6nFf62Kx5XWYt0/o4yqeyFL20M6IfrTfip2OiSySDrbrscZ/Kc5Rgi997iLjSLU4
+          0z0uOexyRLnlvMLXw/fKdId631WKzlstVyKadQtrOHhv0fymBSmwO4ZjMTTLR8/Y
+          4ijOmMsB2vSDJS6Tq87CiRIefTBx/CXzU7rVvGs5V0UJrCjAWsHi59vgbh7CWnv2
+          /1dt4ea5OAUyqgww53KUf+Z2NI+Cut+mBTetMslCvqfiEbOm+Dw31La0wpL29IPK
+          HDJUM9kRJVbtBttCq6fBvRofUdHlY835XwSPdG/S0KfosqlZUV5EmuaKd5r/kLiL
+          3EPHn5/tVCitQgi4mwQDzTvff62IhFCqE3L4GkuztUA+b/em68fIGDoZo98oZbqR
+          Iom5sEtWUwCEgoZDJBB8LyuNiC8aBgEtrySk
+          -----END CERTIFICATE-----
+          CERT
+          echo '82682a3ce795aa10f371c9cd3fbd2a52a8c105c2362d1750c24076255462689f  '"$secret_dir/recovery-cert.pem" | sha256sum -c -
+          tar -C "$secret_dir" -czf "$secret_dir/backup.tar.gz" planner-android.p12 signing-password.txt certificate.sha256
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$secret_dir/backup.tar.gz" -out release/recovery/planner-signing-backup.cms -recip "$secret_dir/recovery-cert.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s release/recovery/planner-signing-backup.cms
+          openssl cms -cmsout -inform DER -in release/recovery/planner-signing-backup.cms -noout
+          cp "$secret_dir/certificate.sha256" release/recovery/certificate.sha256
+      - name: Store only the encrypted recovery archive before publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: planner-first-signing-recovery
+          path: release/recovery/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Publish the verified signed APK from the exact tested commit
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then echo "::error::Tag already exists; do not replace"; exit 1; fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq 'length')" = 0
+          gh release create "$TAG" release/public/Planner.apk release/public/Planner.apk.sha256 release/public/Planner-certificate.sha256 --repo "$GITHUB_REPOSITORY" --target "$APPROVED_SHA" --title "Планировщик 2 — Android 1.2.0" --notes "Самостоятельное приложение с новым идентификатором ru.planner.android. Устанавливается рядом со старым Планировщиком. 123 блюда Chester, 20 соусов, 577 фотографий. Данные прежнего приложения не удаляются и не переносятся автоматически." --latest
