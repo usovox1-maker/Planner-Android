@@ -288,7 +288,8 @@ class NavigationTest {
         compose.onNodeWithContentDescription(description, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("recipe-card-" + id).assertExists()
         capture("recipe-list-thumbnail")
-        click(title)
+        // The search field also contains title; select the unique clickable card.
+        compose.onNode(hasTestTag("recipe-card-" + id) and hasClickAction()).performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
         }
