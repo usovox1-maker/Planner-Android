@@ -9,12 +9,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <application android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Планировщик" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:icon="@drawable/ic_planner">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+    <application android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Планировщик 2" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:icon="@drawable/ic_planner">
+        <activity android:name="ru.planner.standalone.MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
         </activity>
-        <receiver android:name=".ReminderAlarmReceiver" android:exported="false">
+        <receiver android:name="ru.planner.standalone.ReminderAlarmReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
@@ -22,19 +22,19 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
-        <receiver android:name=".TodayWidget" android:exported="false" android:label="Сегодня">
+        <receiver android:name="ru.planner.standalone.TodayWidget" android:exported="false" android:label="Сегодня">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today"/>
         </receiver>
-        <receiver android:name=".CalendarWidget" android:exported="false" android:label="Календарь">
+        <receiver android:name="ru.planner.standalone.CalendarWidget" android:exported="false" android:label="Календарь">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_calendar"/>
         </receiver>
-        <receiver android:name=".ShoppingWidget" android:exported="false" android:label="Покупки">
+        <receiver android:name="ru.planner.standalone.ShoppingWidget" android:exported="false" android:label="Покупки">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shopping"/>
         </receiver>
-        <receiver android:name=".QuickAddWidget" android:exported="false" android:label="Быстрое добавление">
+        <receiver android:name="ru.planner.standalone.QuickAddWidget" android:exported="false" android:label="Быстрое добавление">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick"/>
         </receiver>

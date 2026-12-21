@@ -17,7 +17,7 @@ internal object UpdatePolicy {
     const val TAG_PREFIX = "android-v1-"
     fun code(tag: String): Long? = tag.takeIf { it.startsWith(TAG_PREFIX) }?.removePrefix(TAG_PREFIX)?.toLongOrNull()?.takeIf { it > 0 }
     fun download(tag: String, url: String): Boolean =
-        code(tag) != null && url == "https://github.com/usovox1-maker/Planner/releases/download/$tag/Planner.apk"
+        code(tag) != null && url == "https://github.com/usovox1-maker/Planner-Android/releases/download/$tag/Planner.apk"
 
     fun latest(response: String, installed: Long): PlannerUpdate? {
         val releases = JSONArray(response)
@@ -35,7 +35,7 @@ internal object UpdatePolicy {
         }.maxByOrNull { it.versionCode }
     }
     fun check(installed: Long): PlannerUpdate? {
-        val connection = URL("https://api.github.com/repos/usovox1-maker/Planner/releases?per_page=30").openConnection() as HttpURLConnection
+        val connection = URL("https://api.github.com/repos/usovox1-maker/Planner-Android/releases?per_page=30").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 10000
             connection.readTimeout = 10000

@@ -1,12 +1,17 @@
-name: Native Android development
+name: Planner Android CI and release
 on:
   push:
-    branches: ['development/android-v1', 'feature/approved-planner-overhaul-dev']
+    branches: ['main']
     paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
   pull_request:
-    branches: ['development/android-v1']
+    branches: ['main']
     paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested signed APK
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -97,10 +102,8 @@ jobs:
             native-android/screenshots/
 
 
-  # One-time release gate for the owner's approved v1.2.0 release. Do not
-  # print or upload signing credentials; a missing/wrong key blocks publication.
   signing-preflight:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/approved-planner-overhaul-dev'
+    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -108,16 +111,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify existing native Android signing credentials
+      - name: Verify new Planner Android signing credentials
         env:
           NATIVE_KEYSTORE_B64: ${{ secrets.NATIVE_KEYSTORE_B64 }}
           NATIVE_KEYSTORE_PASSWORD: ${{ secrets.NATIVE_KEYSTORE_PASSWORD }}
           NATIVE_KEY_ALIAS: ${{ secrets.NATIVE_KEY_ALIAS }}
-          NATIVE_CERT_SHA256: 99a44a29a41487715c2f3a18ad1f415bc5867c14cdb7a6bc41483725f16727ee
+          NATIVE_CERT_SHA256: ${{ secrets.NATIVE_CERT_SHA256 }}
         run: |
           set -euo pipefail
           missing=0
-          for name in NATIVE_KEYSTORE_B64 NATIVE_KEYSTORE_PASSWORD NATIVE_KEY_ALIAS; do
+          for name in NATIVE_KEYSTORE_B64 NATIVE_KEYSTORE_PASSWORD NATIVE_KEY_ALIAS NATIVE_CERT_SHA256; do
             if [ -z "${!name}" ]; then echo "::error::Missing repository Actions secret: $name"; missing=1; fi
           done
           test "$missing" = 0
@@ -126,17 +129,17 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$NATIVE_KEYSTORE_B64" | base64 -d > "$key"
           actual=$(keytool -exportcert -keystore "$key" -storepass:env NATIVE_KEYSTORE_PASSWORD -alias "$NATIVE_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
-          test "$actual" = "$NATIVE_CERT_SHA256" || { echo "::error::Signing certificate does not match installed Android releases"; exit 1; }
-          echo "Native release certificate matches the existing application."
+          test "$actual" = "$NATIVE_CERT_SHA256" || { echo "::error::Signing certificate does not match the new app identity"; exit 1; }
+          echo "New release certificate matches configured identity."
 
-  publish-approved-v1-2-0:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/approved-planner-overhaul-dev'
+
+  publish:
+    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: [build, device-tests, signing-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -149,17 +152,18 @@ jobs:
         with:
           name: planner-native-release-unsigned
           path: release-input
-      - name: Sign the tested release APK with the existing Android identity
+      - name: Sign the tested release APK with the new Android identity
         env:
           NATIVE_KEYSTORE_B64: ${{ secrets.NATIVE_KEYSTORE_B64 }}
           NATIVE_KEYSTORE_PASSWORD: ${{ secrets.NATIVE_KEYSTORE_PASSWORD }}
           NATIVE_KEY_ALIAS: ${{ secrets.NATIVE_KEY_ALIAS }}
-          NATIVE_CERT_SHA256: 99a44a29a41487715c2f3a18ad1f415bc5867c14cdb7a6bc41483725f16727ee
+          NATIVE_CERT_SHA256: ${{ secrets.NATIVE_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          grep -q 'versionCode = 16$' native-android/app/build.gradle.kts
-          grep -q 'versionName = "1.2.0"$' native-android/app/build.gradle.kts
-          grep -q 'applicationId = "ru.planner.standalone"' native-android/app/build.gradle.kts
+          code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' native-android/app/build.gradle.kts)
+          version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"$/\1/p' native-android/app/build.gradle.kts)
+          test -n "$code" && test -n "$version"
+          grep -q 'applicationId = "ru.planner.android"' native-android/app/build.gradle.kts
           umask 077
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
@@ -173,40 +177,26 @@ jobs:
           test "$cert" = "$NATIVE_CERT_SHA256"
           "$bt/zipalign" -c -P 16 4 Planner.apk
           "$bt/aapt" dump badging Planner.apk > badging.txt
-          grep -q "name='ru.planner.standalone' versionCode='16' versionName='1.2.0'" badging.txt
+          grep -q "name='ru.planner.android' versionCode='$code' versionName='$version'" badging.txt
           if grep -q '^application-debuggable' badging.txt; then exit 1; fi
           sha256sum Planner.apk > Planner.apk.sha256
-      - name: Merge tested PR and publish only this v1.2.0 candidate
+      - name: Publish exactly the tested APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=android-v1-16
+          code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' native-android/app/build.gradle.kts)
+          version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"$/\1/p' native-android/app/build.gradle.kts)
+          test -n "$code" && test -n "$version"
+          tag="android-v1-$code"
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::error::Release $tag already exists; no overwrite was attempted"
+            echo "::error::Release already exists; bump versionCode before publishing"
             exit 1
           fi
-          # Never merge a newer, untested branch head or a diverging base.
-          pr=$(gh pr view 1 --json state,isDraft,headRefOid,headRefName,baseRefName,mergeCommit)
-          test "$(jq -r '.headRefOid' <<< "$pr")" = "$GITHUB_SHA"
-          test "$(jq -r '.headRefName' <<< "$pr")" = "feature/approved-planner-overhaul-dev"
-          test "$(jq -r '.baseRefName' <<< "$pr")" = "development/android-v1"
-          if [ "$(jq -r '.state' <<< "$pr")" = OPEN ]; then
-            git fetch origin refs/heads/development/android-v1:refs/remotes/origin/development/android-v1
-            git merge-base --is-ancestor origin/development/android-v1 "$GITHUB_SHA"
-            if [ "$(jq -r '.isDraft' <<< "$pr")" = true ]; then gh pr ready 1; fi
-            gh pr merge 1 --merge --match-head-commit "$GITHUB_SHA"
-          fi
-          merge_sha=$(gh pr view 1 --json mergeCommit --jq '.mergeCommit.oid')
-          test -n "$merge_sha" && test "$merge_sha" != null
-          git fetch origin "$merge_sha"
-          test "$(git rev-parse "$GITHUB_SHA^{tree}")" = "$(git rev-parse "$merge_sha^{tree}")"
-          # The published tag must point at the exact tree that passed every test.
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            existing=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')
-            test "$existing" = "$merge_sha"
-            verify_tag=(--verify-tag)
-          else
-            verify_tag=()
+            echo "::error::Tag already exists; no overwrite attempted"
+            exit 1
           fi
-          gh release create "$tag" Planner.apk Planner.apk.sha256 "${verify_tag[@]}" --target "$merge_sha" --title "Планировщик Android 1.2.0 — Chester и обновлённые разделы" --notes "Обновлённый План, покупки по датам, заметки, фильмы, дни рождения, настройки, 123 блюда и 20 соусов Chester, 577 встроенных фотографий. Для обновления установите Planner.apk поверх существующего приложения." --latest=false
+          gh release create "$tag" Planner.apk Planner.apk.sha256 --target "$GITHUB_SHA" --title "Планировщик Android $version" --notes "Новая отдельная версия Планировщика (ru.planner.android). 123 блюда Chester, 20 соусов и 577 встроенных фотографий. Устанавливается рядом со старым приложением; его данные не удаляются и автоматически не переносятся." --latest

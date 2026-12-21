@@ -26,12 +26,12 @@ adb shell wm density
 # preferences on this disposable debug emulator, then restart before each capture.
 set_appearance() {
     local theme="$1" scale="$2"
-    adb shell am force-stop ru.planner.standalone
-    adb shell "run-as ru.planner.standalone mkdir -p shared_prefs"
-    adb shell "run-as ru.planner.standalone rm -f shared_prefs/appearance.xml.bak"
+    adb shell am force-stop ru.planner.android
+    adb shell "run-as ru.planner.android mkdir -p shared_prefs"
+    adb shell "run-as ru.planner.android rm -f shared_prefs/appearance.xml.bak"
     printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">%s</string><int name="scale" value="%s" /></map>\n' "$theme" "$scale" |
-        adb shell "run-as ru.planner.standalone sh -c 'cat > shared_prefs/appearance.xml'"
-    adb shell am start -n ru.planner.standalone/.MainActivity
+        adb shell "run-as ru.planner.android sh -c 'cat > shared_prefs/appearance.xml'"
+    adb shell am start -n ru.planner.android/ru.planner.standalone.MainActivity
     for attempt in $(seq 1 15); do
         adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
         if adb shell cat /sdcard/planner-window.xml 2>/dev/null | grep -q 'Планировщик'; then return; fi

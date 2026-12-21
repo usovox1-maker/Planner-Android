@@ -17,7 +17,7 @@ android {
     namespace = "ru.planner.standalone"
     compileSdk = 35
     defaultConfig {
-        applicationId = "ru.planner.standalone"
+        applicationId = "ru.planner.android"
         minSdk = 28
         targetSdk = 35
         versionCode = 16
