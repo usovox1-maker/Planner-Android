@@ -382,7 +382,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
     if(mode=="day" && contentWide) {
         Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
             Box(Modifier.weight(1f).fillMaxHeight()){list()}
-            LazyColumn(Modifier.weight(1f).fillMaxHeight(),contentPadding=PaddingValues(top=8.dp,bottom=84.dp)){
+            LazyColumn(Modifier.weight(1f).fillMaxHeight().testTag("plan-purchases"),contentPadding=PaddingValues(top=8.dp,bottom=84.dp)){
                 item(key="daily-purchases"){DailyPlanPurchases(shopping,day)}
             }
         }
