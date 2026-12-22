@@ -9,27 +9,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 
 internal fun plannerColors(dark: Boolean): ColorScheme = if (dark) darkColorScheme(
-    primary = Color(0xFFA5DFAD), onPrimary = Color(0xFF172B24), primaryContainer = Color(0xFF40594B), onPrimaryContainer = Color(0xFFF0F5EB),
-    secondary = Color(0xFFB7D5BD), onSecondary = Color(0xFF172B24), secondaryContainer = Color(0xFF40594B), onSecondaryContainer = Color(0xFFF0F5EB),
-    tertiary = Color(0xFFC7D8C6), onTertiary = Color(0xFF172B24), tertiaryContainer = Color(0xFF40594B), onTertiaryContainer = Color(0xFFF0F5EB),
-    background = Color(0xFF172B24), onBackground = Color(0xFFF0F5EB), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB),
-    surfaceVariant = Color(0xFF40594B), onSurfaceVariant = Color(0xFFD4E4D5), outline = Color(0xFF8BA697), outlineVariant = Color(0xFF577363),
-    surfaceContainer = Color(0xFF253B32), surfaceContainerLow = Color(0xFF253B32), surfaceContainerHigh = Color(0xFF30483C),
-    surfaceContainerHighest = Color(0xFF40594B), surfaceContainerLowest = Color(0xFF172B24), surfaceDim = Color(0xFF172B24), surfaceBright = Color(0xFF40594B),
-    inverseSurface = Color(0xFFF2F5EB), inverseOnSurface = Color(0xFF254B32), inversePrimary = Color(0xFF467B50)
+    primary = Color(0xFF56C8B8), onPrimary = Color(0xFF102C30), primaryContainer = Color(0xFF28555A), onPrimaryContainer = Color(0xFFF0F5F4),
+    secondary = Color(0xFF087F77), onSecondary = Color(0xFF102C30), secondaryContainer = Color(0xFF28555A), onSecondaryContainer = Color(0xFFF0F5F4),
+    tertiary = Color(0xFFB0DBD5), onTertiary = Color(0xFF102C30), tertiaryContainer = Color(0xFF28555A), onTertiaryContainer = Color(0xFFF0F5F4),
+    background = Color(0xFF102C30), onBackground = Color(0xFFF0F5F4), surface = Color(0xFF1C3C40), onSurface = Color(0xFFF0F5F4),
+    surfaceVariant = Color(0xFF28555A), onSurfaceVariant = Color(0xFFD1E6E3), outline = Color(0xFF82A8A7), outlineVariant = Color(0xFF42676A),
+    surfaceContainer = Color(0xFF1C3C40), surfaceContainerLow = Color(0xFF1C3C40), surfaceContainerHigh = Color(0xFF23484C),
+    surfaceContainerHighest = Color(0xFF28555A), surfaceContainerLowest = Color(0xFF102C30), surfaceDim = Color(0xFF102C30), surfaceBright = Color(0xFF28555A),
+    inverseSurface = Color(0xFFF6F3EC), inverseOnSurface = Color(0xFF005B4E), inversePrimary = Color(0xFF087F77)
 ) else lightColorScheme(
-    primary = Color.Black, onPrimary = Color.White, primaryContainer = Color(0xFFCBDDC3), onPrimaryContainer = Color.Black,
-    secondary = Color(0xFF52775A), onSecondary = Color.White, secondaryContainer = Color(0xFFCBDDC3), onSecondaryContainer = Color.Black,
-    tertiary = Color(0xFF50775B), onTertiary = Color.White, tertiaryContainer = Color(0xFFE3EBDC), onTertiaryContainer = Color.Black,
-    background = Color(0xFFF2F5EB), onBackground = Color.Black, surface = Color.White, onSurface = Color.Black,
-    surfaceVariant = Color(0xFFE3EBDC), onSurfaceVariant = Color.Black, outline = Color(0xFF536057), outlineVariant = Color(0xFFB4BFB4),
-    surfaceContainer = Color.White, surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFE9EFE3),
-    surfaceContainerHighest = Color(0xFFE3EBDC), surfaceContainerLowest = Color.White, surfaceDim = Color(0xFFE3EBDC), surfaceBright = Color.White,
-    inverseSurface = Color(0xFF253B32), inverseOnSurface = Color(0xFFF0F5EB), inversePrimary = Color(0xFFA5DFAD)
+    primary = Color(0xFF005B4E), onPrimary = Color.White, primaryContainer = Color(0xFFDFEDE5), onPrimaryContainer = Color(0xFF171D1B),
+    secondary = Color(0xFF005B4E), onSecondary = Color.White, secondaryContainer = Color(0xFFDFEDE5), onSecondaryContainer = Color(0xFF171D1B),
+    tertiary = Color(0xFF356E60), onTertiary = Color.White, tertiaryContainer = Color(0xFFE8EFE8), onTertiaryContainer = Color(0xFF171D1B),
+    background = Color(0xFFF6F3EC), onBackground = Color(0xFF171D1B), surface = Color.White, onSurface = Color(0xFF171D1B),
+    surfaceVariant = Color(0xFFE8EFE8), onSurfaceVariant = Color(0xFF171D1B), outline = Color(0xFF50605B), outlineVariant = Color(0xFFB9C4BB),
+    surfaceContainer = Color.White, surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFEDF1E9),
+    surfaceContainerHighest = Color(0xFFE8EFE8), surfaceContainerLowest = Color.White, surfaceDim = Color(0xFFE8EFE8), surfaceBright = Color.White,
+    inverseSurface = Color(0xFF1C3C40), inverseOnSurface = Color(0xFFF0F5F4), inversePrimary = Color(0xFF56C8B8)
 )
 
 internal fun plannerActionColor(colors: ColorScheme): Color =
-    if (colors.primary == Color.Black) Color(0xFF32623E) else colors.primary
+    colors.primary
 
 internal fun plannerTypography(dark: Boolean): Typography {
     val base = Typography()
