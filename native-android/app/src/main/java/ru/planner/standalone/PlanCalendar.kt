@@ -45,9 +45,10 @@ fun PlanCalendar(month: YearMonth, selected: LocalDate, tasks: List<Task>, peopl
                     else {
                         val date = month.atDay(n)
                         val holiday = Holidays.names(date).isNotEmpty()
-                        val color = if (holiday) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        val today = date == LocalDate.now()
+                        val color = if (holiday) MaterialTheme.colorScheme.error else if(today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         TextButton(onClick = { select(date) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp),
-                            colors = ButtonDefaults.textButtonColors(containerColor = if (date == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, contentColor = color)) {
+                            colors = ButtonDefaults.textButtonColors(containerColor = if (date == selected || today) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, contentColor = color)) {
                             Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                                 Text(n.toString())
                                 Text((if (date.toString() in taskDays) "•" else "") + (if (date in birthdays) "◆" else "") + (if(date in privateDots) "○" else "") + (if(date.toString() in shoppingDays) "▣" else ""), style = MaterialTheme.typography.labelSmall)
