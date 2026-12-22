@@ -244,7 +244,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error) } },
         confirmButton = { TextButton(enabled = !busy && listTitle.isNotBlank(),onClick = {
             val list=ShoppingList(listEditId.ifBlank{UUID.randomUUID().toString()},listTitle.trim(),day=listDate)
-            execute { if(listEditId.isNotBlank())dao.updateList(list.id,list.title,list.day) else if(repeatId.isBlank()) dao.addList(list) else dao.repeatList(repeatId,list);selected=list.id;listDialog=false;listEditId=""
+            execute { if(listEditId.isNotBlank())dao.updateList(list.id,list.title,list.day) else if(repeatId.isBlank()) dao.addList(list) else dao.repeatList(repeatId,list);selected=list.id;showLists=false;listDialog=false;listEditId=""
                 if(addAfterList) { openProduct(listId=list.id); addAfterList=false }
             }
         }) { Text(if(listEditId.isBlank())"Создать" else "Сохранить") } }, dismissButton = { TextButton(enabled=!busy,onClick={listDialog=false;addAfterList=false}){Text("Отмена")} })
