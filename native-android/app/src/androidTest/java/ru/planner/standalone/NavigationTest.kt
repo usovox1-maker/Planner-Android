@@ -102,12 +102,14 @@ class NavigationTest {
         compose.waitUntil(10000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         capture("note-created")
         click("Рецепты")
+        compose.onNodeWithTag("recipe-add-menu").performClick()
         click("Импорт по ссылке")
         compose.onNodeWithText("Импорт рецепта по ссылке").assertExists()
         click("Отмена")
+        compose.onNodeWithTag("recipe-add-menu").performClick()
         click("Новый рецепт вручную")
         click("Отмена")
-        compose.onNodeWithText("Импорт по ссылке").assertExists()
+        compose.onNodeWithTag("recipe-add-menu").assertExists()
     }
     @Test fun movieAndBirthdayEditorsCancel() {
         click("Ещё")
@@ -201,7 +203,10 @@ class NavigationTest {
         }
         click("Рецепты")
         val listing = compose.onNodeWithTag("recipe-list")
-        listing.performScrollToNode(hasTestTag("recipe-transfer-$id"))
+        field("Поиск рецептов",title)
+        listing.performScrollToNode(hasTestTag("recipe-card-$id"))
+        compose.onNodeWithTag("recipe-card-$id").performClick()
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasTestTag("recipe-transfer-$id"))
         compose.onNodeWithTag("recipe-transfer-$id").performClick()
         val dialog = compose.onNodeWithTag("transfer-dialog-list")
         compose.onNodeWithTag("transfer-date").assertExists()
@@ -217,8 +222,8 @@ class NavigationTest {
         org.junit.Assert.assertEquals("1.5", result.quantity)
         org.junit.Assert.assertEquals("кг", result.unit)
         org.junit.Assert.assertEquals(setOf(other,title),decodeRecipeSources(result.recipeSources).toSet())
-        listing.performScrollToNode(hasText(title))
-        click(title)
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Изменить"))
+        click("Изменить")
         compose.onNodeWithTag("quick-add").assertDoesNotExist()
         compose.onNodeWithTag("editor-transfer").assertIsDisplayed().performClick()
         click("Добавить")
@@ -298,7 +303,12 @@ class NavigationTest {
             compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Изменить"))
+        click("Изменить")
+        compose.onNodeWithContentDescription("Фото рецепта").assertExists()
         click("Отмена")
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Назад"))
+        click("Назад")
         compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-" + id))
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -307,6 +317,7 @@ class NavigationTest {
     }
     @Test fun liveRecipeImportFromLink() {
         click("Рецепты")
+        compose.onNodeWithTag("recipe-add-menu").performClick()
         click("Импорт по ссылке")
         field("Ссылка на рецепт", "https://www.russianfood.com/recipes/recipe.php?rid=177829")
         click("Импортировать")
@@ -319,6 +330,9 @@ class NavigationTest {
         capture("recipe-import-preview")
         click("Сохранить")
         compose.waitUntil(10000) { kotlinx.coroutines.runBlocking { PlannerDb.get(compose.activity).recipes().recipes().first().any { it.title == "Рагу из курицы и картофеля" } } }
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Назад"))
+        click("Назад")
+        field("Поиск рецептов","Рагу из курицы и картофеля")
         compose.onNodeWithTag("recipe-list").performScrollToNode(hasText("Рагу из курицы и картофеля"))
         compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Главное фото: Рагу из курицы и картофеля", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Главное фото: Рагу из курицы и картофеля", useUnmergedTree = true).assertIsDisplayed()
