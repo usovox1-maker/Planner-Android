@@ -137,7 +137,7 @@ class VoiceInteractionTest {
     @Test fun speechClickAndReturnTextAcrossSections() {
         val registry = withSpeechRegistry()
         section(0); compose.onNodeWithTag("quick-add").performClick(); dictate(registry,"планголос"); click("Отмена")
-        section(1); click("Новый список"); dictate(registry,"покупкиголос"); click("Отмена")
+        section(1); click("Дополнительные списки"); click("Новый список"); dictate(registry,"покупкиголос"); click("Отмена")
         section(2); dictate(registry,"заметкиголос"); section(4); click("Фильмы"); dictate(registry,"фильмголос")
         section(3); dictate(registry,"рецептголос")
         section(4); click("Дни рождения"); click("Добавить день рождения"); dictate(registry,"деньголос"); click("Отмена")
@@ -153,18 +153,25 @@ class VoiceInteractionTest {
         // Select the unique test list, including when dated purchases exist.
         val controls=if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty())"shopping-controls" else "shopping-products"
         compose.waitUntil(10000) { compose.onAllNodesWithTag(controls).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(controls).performScrollToNode(hasText("Дополнительные списки"))
+        click("Дополнительные списки")
         compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("shopping-list-" + id))
-        compose.onNodeWithTag("shopping-list-" + id).performClick().assertIsSelected()
-        compose.onNodeWithTag("quick-add").performClick()
+        compose.onNodeWithTag("shopping-list-" + id).performClick()
+        // Selecting a list closes the picker and restores the quick-entry card at index 0.
+        // Its microphone tag is on a nested trailing icon (unmerged semantics).
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("shopping-list-" + id).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag(controls).performScrollToIndex(0)
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Что купить?").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("А диктовка "+id.take(6)).assertExists()
         compose.runOnIdle { registry.spoken="свинина колбаса молоко 1 л говядины";registry.canceled=false;registry.failLaunch=false }
         compose.onNode(hasTestTag("voice-input") and hasAnyAncestor(hasTestTag("shopping-product-mic")),useUnmergedTree=true).performClick()
         compose.onNodeWithTag("voice-start-system").performClick()
         compose.waitUntil(15000){compose.onAllNodesWithText("Проверить покупки").fetchSemanticsNodes().isNotEmpty()}
         assertEquals(1,registry.launches)
-        compose.onNodeWithText("• молоко 1 л").assertExists()
-        compose.onNodeWithText("• свинина").assertExists()
-        compose.onNodeWithText("• колбаса").assertExists()
-        compose.onNodeWithText("• говядина").assertExists()
+        compose.onNodeWithText("молоко 1 л").assertExists()
+        compose.onNodeWithText("свинина").assertExists()
+        compose.onNodeWithText("колбаса").assertExists()
+        compose.onNodeWithText("говядина").assertExists()
         click("Добавить")
         compose.waitUntil(10000){kotlinx.coroutines.runBlocking{db.shopping().snapshot(id).size==4}}
         val items=kotlinx.coroutines.runBlocking{db.shopping().snapshot(id)}

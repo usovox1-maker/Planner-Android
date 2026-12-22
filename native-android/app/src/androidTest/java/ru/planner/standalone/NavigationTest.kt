@@ -76,19 +76,16 @@ class NavigationTest {
     }
     @Test fun shoppingQuickAddCreatesListAndProduct() {
         click("Покупки")
-        click("Новый список")
-        val name = "Список " + System.nanoTime()
-        field("Название списка",name)
-        click("Создать")
-        compose.waitUntil(10000) { kotlinx.coroutines.runBlocking { PlannerDb.get(compose.activity).shopping().lists().first().any { it.title == name } } }
+        val name = "Тестовый продукт " + System.nanoTime()
         val controls = if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty()) "shopping-controls" else "shopping-products"
-        compose.onNodeWithTag(controls).performScrollToNode(hasText("Добавить продукт"))
-        compose.onNodeWithTag("quick-add").performClick()
-        field("Продукт","Тестовый продукт")
-        click("Сохранить")
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Куплено: 0 из 1").fetchSemanticsNodes().isNotEmpty() }
-        if(compose.onAllNodesWithText("Тестовый продукт").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("shopping-products").performScrollToNode(hasText("Тестовый продукт"))
-        compose.onNodeWithText("Тестовый продукт").assertExists()
+        compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("purchase-inline-add"))
+        field("Что купить?",name)
+        compose.onNodeWithTag("purchase-inline-add").performClick()
+        val dao=PlannerDb.get(compose.activity).shopping()
+        val today=java.time.LocalDate.now().toString()
+        compose.waitUntil(10000) { kotlinx.coroutines.runBlocking { dao.itemsForDay(today).first().any { it.title==name && it.quantity=="1" } } }
+        compose.onNodeWithTag("shopping-products").performScrollToNode(hasText(name,substring=true))
+        compose.onNodeWithText(name,substring=true).assertExists()
         capture("shopping-created")
     }
     @Test fun noteEditorAndRecipeImportDialog() {
@@ -105,12 +102,14 @@ class NavigationTest {
         compose.waitUntil(10000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         capture("note-created")
         click("Рецепты")
+        compose.onNodeWithTag("recipe-add-menu").performClick()
         click("Импорт по ссылке")
         compose.onNodeWithText("Импорт рецепта по ссылке").assertExists()
         click("Отмена")
+        compose.onNodeWithTag("recipe-add-menu").performClick()
         click("Новый рецепт вручную")
         click("Отмена")
-        compose.onNodeWithText("Импорт по ссылке").assertExists()
+        compose.onNodeWithTag("recipe-add-menu").assertExists()
     }
     @Test fun movieAndBirthdayEditorsCancel() {
         click("Ещё")
@@ -140,7 +139,9 @@ class NavigationTest {
         click("Неделя")
         compose.onNodeWithText("План на неделю").assertExists()
         click("Месяц")
-        compose.onNodeWithText("План на месяц").assertExists()
+        compose.onNodeWithText("• задачи   ◆ дни рождения   ▣ покупки").assertExists()
+        compose.onNodeWithText("Добавить дело").assertDoesNotExist()
+        compose.onNodeWithTag("quick-add").assertDoesNotExist()
         click("День")
         compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText("По часам"))
         click("По часам")
@@ -151,17 +152,20 @@ class NavigationTest {
         click("План")
         compose.waitUntil(10000){compose.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON == 0}
     }
-    @Test fun datedShoppingListOpensFromPlan() {
-        val id=java.util.UUID.randomUUID().toString()
-        val title="Список на дату "+id.take(5)
+    @Test fun datedShoppingItemsVisibleAndEditableInPlan() {
+        val title="Покупка на дату "+System.nanoTime()
         val db=PlannerDb.get(compose.activity)
-        kotlinx.coroutines.runBlocking { db.shopping().addList(ShoppingList(id,title,day=java.time.LocalDate.now().toString())) }
+        val today=java.time.LocalDate.now().toString()
+        kotlinx.coroutines.runBlocking { db.shopping().addDailyProducts(today,listOf(Ingredient(title,"2","шт."))) }
         click("План")
-        compose.waitForIdle()
-        compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText(title,substring=true))
+        click("День")
+        val tag=if(compose.onAllNodesWithTag("plan-purchases").fetchSemanticsNodes().isNotEmpty())"plan-purchases" else "plan-tasks"
+        compose.onNodeWithTag(tag).performScrollToNode(hasText(title,substring=true))
+        compose.onNodeWithText(title,substring=true).assertExists()
         compose.onNode(hasText(title,substring=true) and hasClickAction()).performClick()
-        compose.waitUntil(10000){compose.onAllNodesWithTag("shopping-products").fetchSemanticsNodes().isNotEmpty()}
-        compose.onNodeWithTag("shopping-products").assertExists()
+        compose.waitUntil(10000){kotlinx.coroutines.runBlocking{db.shopping().itemsForDay(today).first().any{it.title==title&&it.bought}}}
+        compose.onNodeWithTag("plan-tasks").assertExists()
+        compose.onNodeWithTag("shopping-products").assertDoesNotExist()
     }
     @Test fun movieQuickAddAndViewSwitch() {
         click("Ещё")
@@ -199,7 +203,10 @@ class NavigationTest {
         }
         click("Рецепты")
         val listing = compose.onNodeWithTag("recipe-list")
-        listing.performScrollToNode(hasTestTag("recipe-transfer-$id"))
+        field("Поиск рецептов",title)
+        listing.performScrollToNode(hasTestTag("recipe-card-$id"))
+        compose.onNodeWithTag("recipe-card-$id").performClick()
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasTestTag("recipe-transfer-$id"))
         compose.onNodeWithTag("recipe-transfer-$id").performClick()
         val dialog = compose.onNodeWithTag("transfer-dialog-list")
         compose.onNodeWithTag("transfer-date").assertExists()
@@ -215,8 +222,8 @@ class NavigationTest {
         org.junit.Assert.assertEquals("1.5", result.quantity)
         org.junit.Assert.assertEquals("кг", result.unit)
         org.junit.Assert.assertEquals(setOf(other,title),decodeRecipeSources(result.recipeSources).toSet())
-        listing.performScrollToNode(hasText(title))
-        click(title)
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Изменить"))
+        click("Изменить")
         compose.onNodeWithTag("quick-add").assertDoesNotExist()
         compose.onNodeWithTag("editor-transfer").assertIsDisplayed().performClick()
         click("Добавить")
@@ -253,14 +260,48 @@ class NavigationTest {
     }
     @Test fun lightThemeHasBlackTextAndGreenActionContrast() {
         val colors = plannerColors(false)
-        val black = androidx.compose.ui.graphics.Color.Black
-        listOf(colors.primary, colors.onBackground, colors.onSurface, colors.onSurfaceVariant,
+        val black = androidx.compose.ui.graphics.Color(0xFF171D1B)
+        listOf(colors.onBackground, colors.onSurface, colors.onSurfaceVariant,
             colors.onPrimaryContainer, colors.onSecondaryContainer, colors.onTertiaryContainer).forEach {
             org.junit.Assert.assertEquals(black, it)
         }
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFF005B4E),colors.primary)
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFFF6F3EC),colors.background)
         org.junit.Assert.assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, plannerTypography(false).bodyLarge.fontWeight)
         org.junit.Assert.assertTrue((colors.onPrimary.luminance() + .05f) / (plannerActionColor(colors).luminance() + .05f) >= 4.5f)
     }
+    @Test fun darkThemeUsesApprovedAccentAndReadableActionText() {
+        val colors = plannerColors(true)
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFF087F77), plannerActionColor(colors))
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFF102C30), colors.background)
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFF1C3C40), colors.surface)
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFFF0F5F4), colors.onBackground)
+        org.junit.Assert.assertTrue((colors.onSecondary.luminance() + .05f) / (plannerActionColor(colors).luminance() + .05f) >= 4.5f)
+    }
+
+    @Test fun chesterRecipeShowsBundledPhotoInGalleryAndDetails() {
+        val context = compose.activity
+        val catalog = org.json.JSONObject(context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() })
+        val entry = catalog.getJSONArray("recipes").getJSONObject(0)
+        val id = entry.getString("id")
+        val title = entry.getString("title")
+        click("Рецепты")
+        val prefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
+        compose.waitUntil(60000) { prefs.getBoolean("bundled_photos_v1", false) }
+        field("Поиск рецептов", title)
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-$id"))
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Главное фото: $title", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Главное фото: $title", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasTestTag("recipe-card-$id") and hasClickAction()).performClick()
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
+        compose.onNodeWithTag("recipe-detail").assertExists()
+    }
+
     @Test fun savedRecipeShowsMainPhotoInListAndEditor() {
         val context = compose.activity
         val id = java.util.UUID.randomUUID().toString()
@@ -294,7 +335,16 @@ class NavigationTest {
             compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Изменить"))
+        click("Изменить")
+        // The editor decodes the image asynchronously, just as the gallery and detail do.
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Фото рецепта").assertExists()
         click("Отмена")
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Назад"))
+        click("Назад")
         compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-" + id))
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -303,6 +353,7 @@ class NavigationTest {
     }
     @Test fun liveRecipeImportFromLink() {
         click("Рецепты")
+        compose.onNodeWithTag("recipe-add-menu").performClick()
         click("Импорт по ссылке")
         field("Ссылка на рецепт", "https://www.russianfood.com/recipes/recipe.php?rid=177829")
         click("Импортировать")
@@ -315,6 +366,9 @@ class NavigationTest {
         capture("recipe-import-preview")
         click("Сохранить")
         compose.waitUntil(10000) { kotlinx.coroutines.runBlocking { PlannerDb.get(compose.activity).recipes().recipes().first().any { it.title == "Рагу из курицы и картофеля" } } }
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Назад"))
+        click("Назад")
+        field("Поиск рецептов","Рагу из курицы и картофеля")
         compose.onNodeWithTag("recipe-list").performScrollToNode(hasText("Рагу из курицы и картофеля"))
         compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Главное фото: Рагу из курицы и картофеля", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Главное фото: Рагу из курицы и картофеля", useUnmergedTree = true).assertIsDisplayed()

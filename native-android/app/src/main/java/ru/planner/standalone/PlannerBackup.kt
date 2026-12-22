@@ -217,6 +217,8 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                         }
                         if (table == "shopping_lists" && root.getInt("schema") < 19) row.put("day", "")
                         if (table == "shopping_items" && root.getInt("schema") < 20) row.put("recipeSources", "[]")
+                        // The series flag was added after older logical snapshots.
+                        if (table == "movies" && !row.has("isSeries")) row.put("isSeries", 0)
                         require(row.keys().asSequence().toSet() == schema.keys)
                         val values = ContentValues()
                         for ((column, type) in schema) {

@@ -24,19 +24,60 @@ object TaskPriorities {
 
 @Composable
 fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit, moveFiveDays: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val db = remember(context) { PlannerDb.get(context) }
+    var menu by remember { mutableStateOf(false) }
+    var priorityMenu by remember { mutableStateOf(false) }
+    var moveMenu by remember { mutableStateOf(false) }
+    var delete by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
     val color = when(task.priority) { 3 -> Color(0xFFB84A4A); 2 -> Color(0xFFC17B28); 1 -> Color(0xFF467B50); else -> MaterialTheme.colorScheme.outline }
-    PlannerCard { Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Checkbox(task.completed, complete)
-        Column(Modifier.weight(1f).clickable(onClick = edit).padding(vertical = 8.dp)) {
-            Text(task.title, style = MaterialTheme.typography.titleMedium)
-            Text(listOf(task.time, TaskPriorities.label(task.priority)).filter { it.isNotBlank() }.joinToString(" · "), color = color)
-            if (task.seriesId.isNotBlank()) Text("Повторяющаяся задача", style = MaterialTheme.typography.labelSmall)
-            if (task.originalDay.isNotBlank() && task.originalDay != task.day) Text("Исходная дата: " + task.originalDay)
-            if (task.description.isNotBlank()) Text(task.description, maxLines = 2)
+    fun change(action: suspend () -> Unit) {
+        scope.launch {
+            try { action(); ReminderWorker.refresh(context); error = false }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { error = true }
         }
-        }
-        Row { if (!task.completed && moveFiveDays != null) TextButton(onClick = moveFiveDays) { Text("+5 дн.") }; TextButton(onClick = edit) { Text("Изменить") }; TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) } }
     }
+    PlannerCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Checkbox(task.completed, complete)
+            if(task.priority > 0) Surface(color = color, modifier = Modifier.width(3.dp).height(24.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)) {}
+            Column(Modifier.weight(1f).clickable(onClick = edit)) {
+                Text(task.title, style = MaterialTheme.typography.bodyLarge,
+                    color = if(task.completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if(task.completed) androidx.compose.ui.text.style.TextDecoration.LineThrough else androidx.compose.ui.text.style.TextDecoration.None)
+                if(task.time.isNotBlank()) Text(task.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if(task.priority > 0) Text(TaskPriorities.label(task.priority), color=color, style=MaterialTheme.typography.labelSmall)
+            Box {
+                TextButton(onClick = { menu = true }, contentPadding = PaddingValues(2.dp)) { Text("⋮") }
+                DropdownMenu(expanded=menu, onDismissRequest={menu=false}) {
+                    DropdownMenuItem(text={Text("Изменить")}, onClick={menu=false;edit()})
+                    if(!task.completed) DropdownMenuItem(text={Text("Перенести")}, onClick={menu=false;moveMenu=true})
+                    DropdownMenuItem(text={Text("Приоритет")}, onClick={menu=false;priorityMenu=true})
+                    DropdownMenuItem(text={Text("Копировать")}, onClick={menu=false;change{db.tasks().insert(task.copy(id=UUID.randomUUID().toString(),completed=false,seriesId="",originalDay="",deletedAt=0,createdAt=System.currentTimeMillis()))}})
+                    DropdownMenuItem(text={Text("Удалить",color=MaterialTheme.colorScheme.error)}, onClick={menu=false;delete=true})
+                }
+                DropdownMenu(expanded=priorityMenu,onDismissRequest={priorityMenu=false}) {
+                    (0..3).forEach { p -> DropdownMenuItem(text={Text(TaskPriorities.label(p))},onClick={priorityMenu=false;change{db.tasks().findTask(task.id)?.let{db.tasks().update(it.copy(priority=p))}}}) }
+                }
+                DropdownMenu(expanded=moveMenu,onDismissRequest={moveMenu=false}) {
+                    DropdownMenuItem(text={Text("На 5 дней")},onClick={moveMenu=false;if(moveFiveDays!=null)moveFiveDays() else change{db.tasks().moveUncompleted(task.id,LocalDate.parse(task.day).plusDays(5).toString())}})
+                    DropdownMenuItem(text={Text("Выбрать дату")},onClick={
+                        moveMenu=false
+                        val d=LocalDate.parse(task.day)
+                        android.app.DatePickerDialog(context,{_,y,m,dd->change{db.tasks().moveUncompleted(task.id,LocalDate.of(y,m+1,dd).toString())}},d.year,d.monthValue-1,d.dayOfMonth).show()
+                    })
+                }
+            }
+        }
+        if(error) Text("Не удалось изменить задачу",color=MaterialTheme.colorScheme.error)
+    }
+    if(delete) AlertDialog(onDismissRequest={delete=false},title={Text("Переместить в корзину?")},text={Text(task.title)},
+        confirmButton={TextButton(onClick={delete=false;change{db.trash().trashTask(task.id,System.currentTimeMillis())}}){Text("Удалить")}},
+        dismissButton={TextButton(onClick={delete=false}){Text("Отмена")}})
 }
 
 @Composable
@@ -82,7 +123,7 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
                 OutlinedTextField(description, { description = it }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { spoken -> description = if (description.isBlank()) spoken else description + " " + spoken } }, enabled = !busy, label = { Text("Описание") })
                 Text("Дата и время",style=MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick={pickDate(date){date=it}},modifier=Modifier.weight(1f),enabled=!busy,contentPadding=PaddingValues(6.dp)){Text(runCatching{LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}.getOrDefault(date))}
+                    OutlinedButton(onClick={pickDate(date){date=it}},modifier=Modifier.weight(1f),enabled=!busy && task?.completed != true,contentPadding=PaddingValues(6.dp)){Text(runCatching{LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}.getOrDefault(date))}
                     OutlinedButton(onClick={pickTime()},modifier=Modifier.weight(1f),enabled=!busy,contentPadding=PaddingValues(6.dp)){Text(time.ifBlank{"Без времени"})}
                 }
                 if(time.isNotBlank()) TextButton(onClick={time="";remind=-1}){Text("Убрать время")}

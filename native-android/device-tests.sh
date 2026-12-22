@@ -66,8 +66,55 @@ print((x+r)//2,(y+b)//2)
 PYXML
 )
         adb shell input tap $xy
-        sleep 2
-        adb exec-out screencap -p > "screenshots/$1-section-$label-$theme.png"
+        if [[ "$label" == "Рецепты" ]]; then
+            # A first launch imports local photo files in the background. Wait for completion
+            # and a rendered, accessible main photo, not merely for the screen title.
+            photo_xy=""
+            for attempt in $(seq 1 25); do
+                if adb shell "run-as ru.planner.android cat shared_prefs/chester_catalog.xml" 2>/dev/null | grep -q 'name="bundled_photos_v1" value="true"'; then
+                    adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null
+                    adb pull /sdcard/planner-window.xml screenshots/window.xml >/dev/null
+                    photo_xy=$(python3 - <<'PYPHOTO'
+import re, xml.etree.ElementTree as ET
+for node in ET.parse("screenshots/window.xml").iter("node"):
+    if "Главное фото:" not in node.get("content-desc", ""):
+        continue
+    bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+        x, y, r, b = bounds
+        print((x+r)//2, (y+b)//2)
+        break
+PYPHOTO
+)
+                    if [[ -n "$photo_xy" ]]; then break; fi
+                fi
+                sleep 2
+            done
+            if [[ -z "$photo_xy" ]]; then
+                echo "No rendered Chester main photo after catalogue import ($theme)" >&2
+                exit 1
+            fi
+            adb exec-out screencap -p > "screenshots/$1-section-$label-$theme.png"
+            adb shell input tap $photo_xy
+            detail_ready=0
+            for attempt in $(seq 1 15); do
+                adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null
+                if adb shell cat /sdcard/planner-window.xml | grep -q 'Фото рецепта'; then
+                    detail_ready=1
+                    break
+                fi
+                sleep 1
+            done
+            if [[ "$detail_ready" != 1 ]]; then
+                echo "Recipe detail photo did not render ($theme)" >&2
+                exit 1
+            fi
+            adb exec-out screencap -p > "screenshots/$1-recipe-detail-$theme.png"
+            adb shell input keyevent 4
+        else
+            sleep 2
+            adb exec-out screencap -p > "screenshots/$1-section-$label-$theme.png"
+        fi
     done
 done
 set_appearance light 100

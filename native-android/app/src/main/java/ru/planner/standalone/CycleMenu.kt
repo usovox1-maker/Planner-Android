@@ -32,7 +32,7 @@ fun CycleMenu(birthdays: BirthdayDao, movies: MovieDao, wide: Boolean, settings:
     var moviesOpen by remember { mutableStateOf(false) }
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
-    var backupOpen by remember { mutableStateOf(false) }
+    var backupOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var privateTrashOpen by remember { mutableStateOf(false) }
     var appSecurityOpen by remember { mutableStateOf(false) }
     var notificationSettingsOpen by remember { mutableStateOf(false) }

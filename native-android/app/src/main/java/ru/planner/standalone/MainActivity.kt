@@ -137,7 +137,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 }
             }
         }, floatingActionButton = {
-            if (!searchOpen && selected in 1..3 && editorStates[selected] != true) QuickAddButton({ add(listOf("task","purchase-current","note","recipe")[selected]) }, { addMenu = true })
+            if (!searchOpen && selected in 2..3 && editorStates[selected] != true) QuickAddButton({ add(listOf("task","purchase-current","note","recipe")[selected]) }, { addMenu = true })
             else if (!searchOpen && selected == 4 && editorStates[4] != true) QuickAddButton({ addMenu = true }, { addMenu = true })
         }, bottomBar = {
             NavigationBar(containerColor = colors.surface, contentColor = colors.onSurface, tonalElevation = 0.dp) { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
@@ -155,13 +155,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
                 val wide = maxWidth >= 600.dp
-                val railWidth = if (maxWidth >= 950.dp) 172.dp else 132.dp
                 Row(Modifier.fillMaxSize()) {
-                if (wide && !searchOpen) {
-                    BotanicalRail(dark, settings.order.filter { it == 4 || it !in settings.hidden }, selected,
-                        { chosen -> selected = chosen; request = "" }, Modifier.width(railWidth))
-                    VerticalDivider(color = colors.outlineVariant)
-                }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp)) {
                 val contentWide = maxWidth >= 560.dp
                 if (addMenu) AlertDialog(onDismissRequest = { addMenu = false }, title = { Text("Создать") }, text = {
@@ -206,7 +200,6 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
             consumeAdd()
         }
     }
-    var showDone by rememberSaveable { mutableStateOf(false) }
     var expandedDays by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val flow = remember(day) { dao.observe(day) }
     val tasks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -226,11 +219,11 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
     val calendar: @Composable () -> Unit = {
         PlanCalendar(displayed, selectedDate, monthTasks, people, { month = it.toString(); day=it.atDay(1).toString() }, { day = it.toString(); selectMode("day") },cycleDots,datedLists.map{it.day}.filter{it.isNotBlank()}.toSet())
     }
-    fun sorted(entries:List<Task>) = when(sort) {
+    fun sorted(entries:List<Task>) = (when(sort) {
         "time" -> entries.sortedWith(compareBy<Task>{it.time.ifBlank{"99:99"}}.thenBy{it.createdAt})
         "added" -> entries.sortedBy{it.createdAt}
         else -> entries.sortedWith(compareByDescending<Task>{it.priority}.thenBy{it.time.ifBlank{"99:99"}}.thenBy{it.createdAt})
-    }
+    }).sortedBy { it.completed }
     fun movePeriod(delta:Long) { day=when(mode){"week"->selectedDate.plusWeeks(delta);"month"->selectedDate.plusMonths(delta);else->selectedDate.plusDays(delta)}.toString() }
     var autoMove by remember { mutableStateOf(prefs.getBoolean("auto_move_overdue", false)) }
     var movedCount by remember { mutableIntStateOf(0) }
@@ -298,7 +291,8 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                     }
                 }
             }
-            Text(when(mode){"week"->"План на неделю";"month"->"План на месяц";else->if(day==today)"Сегодня" else "План на день"}, style=MaterialTheme.typography.headlineSmall)
+            if(mode!="month") {
+            Text(when(mode){"week"->"План на неделю";else->if(day==today)"Сегодня" else "План на день"}, style=MaterialTheme.typography.headlineSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { movePeriod(-1) }) { Text("‹") }
                 Text(when(mode){"week"->weekStart.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"))+" — "+weekStart.plusDays(6).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"));"month"->displayed.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy",java.util.Locale.forLanguageTag("ru")));else->selectedDate.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM, EEEE", java.util.Locale.forLanguageTag("ru")))}, modifier = Modifier.weight(1f).padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
@@ -316,14 +310,14 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                 Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { scope.launch { try { movedCount = dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
             }
-            OutlinedButton(onClick = { openShopping("purchase:" + day) }, modifier = Modifier.fillMaxWidth()) { Text("Добавить покупку на эту дату") }
-            Surface(shape = RoundedCornerShape(14.dp), color = plannerActionColor(MaterialTheme.colorScheme), contentColor=MaterialTheme.colorScheme.onPrimary) {
+            Surface(shape = RoundedCornerShape(14.dp), color = plannerActionColor(MaterialTheme.colorScheme), contentColor=MaterialTheme.colorScheme.onSecondary) {
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("quick-add").combinedClickable(onClickLabel="Добавить дело", onLongClickLabel="Выбрать тип записи", onClick={ initialTime=""; editingId="" }, onLongClick=addMenu).padding(10.dp),
                     horizontalArrangement=Arrangement.Center, verticalAlignment=Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_nav_add),null); Spacer(Modifier.width(8.dp)); Text("Добавить дело", style=MaterialTheme.typography.titleMedium)
                 }
             }
             if(mode=="day") OutlinedButton(onClick={hours=!hours},modifier=Modifier.fillMaxWidth()){Text(if(hours)"Список дел" else "По часам")}
+            }
 
         }
     }
@@ -331,7 +325,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
     val list: @Composable () -> Unit = {
         LazyColumn(modifier=Modifier.testTag("plan-tasks"), state = planScroll, contentPadding = PaddingValues(top = 8.dp, bottom = 84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "header") { header() }
-            if(mode=="month") item("calendar"){PlannerCard{calendar()}; Text("Нажмите на дату, чтобы открыть дела этого дня.")}
+            if(mode=="month") item("calendar"){PlannerCard{calendar()}}
             if(mode=="week") {
                 (0..6).forEach { offset ->
                     val date=weekStart.plusDays(offset.toLong())
@@ -359,7 +353,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                     }}
                 }
             } else if(mode=="day" && hours) {
-                val visible=tasks
+                val visible=tasks.filterNot { it.completed }
                 if(visible.any{it.time.isBlank()})item("untimed"){Text("Без времени");sorted(visible.filter{it.time.isBlank()}).forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{editingId=t.id},{scope.launch{dao.moveUncompleted(t.id,LocalDate.parse(t.day).plusDays(5).toString());ReminderWorker.refresh(context)}})}}
                 (0..23).forEach{hour->val label=String.format(java.util.Locale.ROOT,"%02d:00",hour)
                     item("hour-$hour"){PlannerCard {
@@ -368,26 +362,31 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                     }}
                 }
             } else if(mode=="day") {
-                items(sorted(tasks.filter{!it.completed}),key={it.id}) { task->
+                items(sorted(tasks),key={it.id}) { task->
                     TaskRow(task,{scope.launch{dao.complete(task.id,it);ReminderWorker.refresh(context)}},{editingId=task.id},{scope.launch{dao.moveUncompleted(task.id,LocalDate.parse(task.day).plusDays(5).toString());ReminderWorker.refresh(context)}})
                 }
             }
-            if(periodLists.isNotEmpty()) item("dated-shopping"){PlannerCard{Text("Покупки",style=MaterialTheme.typography.titleMedium);periodLists.sortedBy{it.day}.forEach{list->TextButton(onClick={openShopping(list.id)}){Text(listLabel(list))}}}}
+            if(mode=="day" && hours) items(sorted(tasks.filter { it.completed }), key={it.id}) { task ->
+                TaskRow(task,{scope.launch{dao.complete(task.id,it);ReminderWorker.refresh(context)}},{editingId=task.id})
+            }
+            if(mode=="week" && periodLists.isNotEmpty()) item("dated-shopping"){PlannerCard{Text("Покупки",style=MaterialTheme.typography.titleMedium);periodLists.sortedBy{it.day}.forEach{list->TextButton(onClick={openShopping(list.id)}){Text(listLabel(list))}}}}
             if (mode=="day" && day == today && overdue.isNotEmpty()) {
                 item { Text("Просроченные", color = MaterialTheme.colorScheme.error) }
                 items(overdue, key = { "overdue:" + it.id }) { task ->
                     TextButton(onClick = { day = task.day }) { Text(task.day + " · " + task.title) }
                 }
             }
-            if(mode=="day"&&!hours) item { PlannerCard { Row(Modifier.fillMaxWidth().heightIn(min=48.dp).combinedClickable(onClick={showDone=!showDone}), verticalAlignment=Alignment.CenterVertically) {
-                Text("Выполненные (${tasks.count { it.completed }})", Modifier.weight(1f), style=MaterialTheme.typography.titleMedium); Text(if (showDone) "⌃" else "⌄")
-            } } }
-            if (showDone && mode=="day" && !hours) items(tasks.filter { it.completed }, key = { it.id }) { task ->
-                TaskRow(task, { scope.launch { dao.complete(task.id, it); ReminderWorker.refresh(context) } }, { editingId = task.id })
-            }
+            if(mode=="day" && !contentWide) item("daily-purchases"){DailyPlanPurchases(shopping,day)}
         }
     }
-    list()
+    if(mode=="day" && contentWide) {
+        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Box(Modifier.weight(1f).fillMaxHeight()){list()}
+            LazyColumn(Modifier.weight(1f).fillMaxHeight().testTag("plan-purchases"),contentPadding=PaddingValues(top=8.dp,bottom=84.dp)){
+                item(key="daily-purchases"){DailyPlanPurchases(shopping,day)}
+            }
+        }
+    } else list()
 }
 
 @Composable

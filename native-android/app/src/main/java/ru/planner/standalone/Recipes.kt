@@ -3,6 +3,9 @@ package ru.planner.standalone
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -29,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,20 +70,20 @@ interface RecipeDao {
 }
 
 /** Decode only a small local thumbnail; never download a second copy of the recipe photo. */
-private fun decodeRecipeThumbnail(file: File): Bitmap? {
+private fun decodeRecipeThumbnail(file: File, maxSize: Int = 320): Bitmap? {
     return runCatching {
         if (!file.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 320) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSize) sample *= 2
         BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }.getOrNull()
 }
 
 @Composable
-private fun RecipeThumbnail(recipe: Recipe) {
+private fun RecipeThumbnail(recipe: Recipe, modifier: Modifier = Modifier.size(76.dp), large:Boolean=false, description:String = "Главное фото: " + recipe.title) {
     val context = LocalContext.current
     val file = remember(context, recipe.photo) {
         recipe.photo.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,100}")) }
@@ -87,12 +91,12 @@ private fun RecipeThumbnail(recipe: Recipe) {
     }
     var bitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
     var loaded by remember(file) { mutableStateOf(file == null) }
-    LaunchedEffect(file) {
-        bitmap = withContext(Dispatchers.IO) { file?.let(::decodeRecipeThumbnail) }
+    LaunchedEffect(file,large) {
+        bitmap = withContext(Dispatchers.IO) { file?.let { decodeRecipeThumbnail(it,if(large) 900 else 420) } }
         loaded = true
     }
     Box(
-        modifier = Modifier.size(76.dp).clip(RoundedCornerShape(12.dp))
+        modifier = modifier.clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
@@ -100,7 +104,7 @@ private fun RecipeThumbnail(recipe: Recipe) {
         if (image != null) {
             Image(
                 bitmap = image.asImageBitmap(),
-                contentDescription = "Главное фото: " + recipe.title,
+                contentDescription = description,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -113,7 +117,7 @@ private fun RecipeThumbnail(recipe: Recipe) {
 }
 
 @Composable
-private fun RecipeStepPhoto(photoId: String) {
+private fun RecipeStepPhoto(photoId: String, modifier:Modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)) {
     val context = LocalContext.current
     var bitmap by remember(photoId) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(photoId) {
@@ -130,7 +134,7 @@ private fun RecipeStepPhoto(photoId: String) {
         Image(
             bitmap = it.asImageBitmap(),
             contentDescription = "Фотография шага приготовления",
-            modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(12.dp)),
+            modifier = modifier.clip(RoundedCornerShape(12.dp)),
             contentScale = ContentScale.Crop
         )
     }
@@ -143,8 +147,9 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val context = LocalContext.current
     var message by rememberSaveable { mutableStateOf("") }
     var photoPackMessage by rememberSaveable { mutableStateOf("") }
+    val seedPrefs = remember(context) { context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE) }
+    var catalogueLoading by remember(dao) { mutableStateOf(!seedPrefs.getBoolean("seeded", false)) }
     LaunchedEffect(dao) {
-        val seedPrefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
         if (seedPrefs.getBoolean("seeded", false) && seedPrefs.getBoolean("bundled_photos_v1", false)) return@LaunchedEffect
         try {
             val catalogText = withContext(Dispatchers.IO) { context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() } }
@@ -176,11 +181,6 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             readEntries("sauces")
             val seededGroups = groupTitles.map { title -> RecipeGroup("chester-group-" + title.hashCode().toUInt().toString(16), title) }
             withContext(Dispatchers.IO) {
-                // A previously seeded catalogue must not be restored after the owner deletes recipes.
-                if (!seedPrefs.getBoolean("seeded", false)) {
-                    dao.seedChesterIfEmpty(seededGroups, all.map { it.copy(photo = "", stepPhotos = "{}") })
-                    seedPrefs.edit().putBoolean("seeded", true).apply()
-                }
                 val directory = File(context.filesDir, "recipe_photos")
                 check(directory.isDirectory || directory.mkdirs()) { "Не удалось создать папку фотографий" }
                 fun copyPhoto(photoId: String) {
@@ -196,7 +196,23 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         check(temporary.renameTo(target)) { "Не удалось сохранить фотографию $photoId" }
                     } finally { temporary.delete() }
                 }
+                // Publish a new catalogue only after all referenced files exist. If copying is
+                // interrupted, no partially populated catalogue reaches the user; retry is safe.
+                // A previously seeded catalogue must not be restored after the owner deletes recipes.
+                if (!seedPrefs.getBoolean("seeded", false)) {
+                    if (dao.chesterCount() == 0) {
+                        all.forEach { entry ->
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            if (entry.photo.isNotBlank()) copyPhoto(entry.photo)
+                            val photos = org.json.JSONObject(entry.stepPhotos)
+                            photos.keys().forEach { copyPhoto(photos.getString(it)) }
+                        }
+                        dao.seedChesterIfEmpty(seededGroups, all)
+                    }
+                    seedPrefs.edit().putBoolean("seeded", true).apply()
+                }
                 all.forEach { entry ->
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val existing = dao.recipeById(entry.id) ?: return@forEach
                     if (entry.photo.isNotBlank() && (existing.photo.isBlank() || existing.photo == entry.photo)) {
                         copyPhoto(entry.photo)
@@ -225,6 +241,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             throw error
         } catch (error: Exception) {
             message = "Не удалось загрузить каталог Chester: ${error.message?.take(100).orEmpty()}"
+        } finally {
+            catalogueLoading = false
         }
     }
     var importDialog by rememberSaveable { mutableStateOf(false) }
@@ -236,9 +254,9 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var transferIngredients by rememberSaveable { mutableStateOf("") }
     var selectedIngredients by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
     var transferError by rememberSaveable { mutableStateOf("") }
-    fun startTransfer(text: String, recipeTitle:String) {
+    fun startTransfer(text: String, recipeTitle:String, selection:Set<Int> = emptySet()) {
         transferIngredients = text
-        selectedIngredients = ArrayList(Ingredients.parse(text).indices.toList())
+        selectedIngredients = ArrayList(Ingredients.parse(text).indices.filter { selection.isEmpty() || it in selection })
         transferDate = java.time.LocalDate.now().toString()
         transferTitle = recipeTitle.trim()
         transferredList = ""
@@ -247,6 +265,11 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     }
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable { mutableStateOf("") }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var showGroups by rememberSaveable { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
+    var detailId by rememberSaveable { mutableStateOf("") }
+    val detail=recipes.firstOrNull{it.id==detailId}
     var query by rememberSaveable { mutableStateOf("") }
     var groupName by rememberSaveable { mutableStateOf("") }
     var groupEditId by rememberSaveable { mutableStateOf("") }
@@ -265,7 +288,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var selectedStep by rememberSaveable { mutableStateOf<String?>(null) }
     var source by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    ReportEditorState(editing || transfer || importDialog || newGroup,onEditorState)
+    ReportEditorState(editing || detail!=null || transfer || importDialog || newGroup,onEditorState)
     var error by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -346,6 +369,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         }
     }
     fun open(recipe: Recipe?) {
+        if(recipe==null) detailId=""
         id = recipe?.id ?: UUID.randomUUID().toString()
         groupId = if (recipe != null) recipe.groupId else filter.takeIf { it.isNotBlank() }
         title = recipe?.title ?: ""
@@ -361,8 +385,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         error = ""
         editing = true
     }
-    LaunchedEffect(request,recipes) { if (request == "recipe") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:r:")) recipes.firstOrNull{it.id==request.removePrefix("open:r:")}?.let{filter=it.groupId.orEmpty();query="";open(it);consumeAdd()} }
-    BackHandler(enabled = editing && !busy && !importDialog && !transfer) { editing = false }
+    LaunchedEffect(request,recipes) { if (request == "recipe") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:r:")) recipes.firstOrNull{it.id==request.removePrefix("open:r:")}?.let{filter=it.groupId.orEmpty();query="";favoritesOnly=false;detailId=it.id;editing=false;consumeAdd()} }
+    BackHandler(enabled = (editing || detail!=null) && !busy && !importDialog && !transfer) { if(editing)editing=false else detailId="" }
     LaunchedEffect(sharedUrl, editing, busy) {
         if (sharedUrl.isNotBlank() && !editing && !busy) {
             importUrl = sharedUrl
@@ -464,59 +488,74 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val listingScroll = rememberLazyListState()
     val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
+        val compact = wide && (detail!=null || editing)
         LazyColumn(state = listingScroll, modifier = Modifier.testTag("recipe-list"), contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Рецепты", style = MaterialTheme.typography.headlineLarge) }
-            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск рецептов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
-            // During search show matching recipes immediately, not behind all group controls.
-            if (query.isBlank()) {
-            item { PlannerCard {
-                Text("Добавление рецепта", style = MaterialTheme.typography.titleMedium)
-                PlannerButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Импорт по ссылке") }
-                OutlinedButton(enabled = !editing && !busy, onClick = { open(null) }, modifier = Modifier.fillMaxWidth()) { Text("Новый рецепт вручную") }
-                OutlinedButton(
-                    enabled = !editing && !busy,
-                    onClick = { photoPackPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Загрузить фото Chester из ZIP") }
-                if (photoPackMessage.isNotBlank()) {
-                    Text(photoPackMessage, color = if (photoPackMessage.startsWith("Не удалось")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                }
-                TextButton(enabled = !busy, onClick = { groupEditId="";groupName="";newGroup = true }) { Text("Новая группа") }
-            } }
-            item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все рецепты") }) }
-            items(groups, key = { "group-" + it.id }) { group -> Row(verticalAlignment=Alignment.CenterVertically) {
-                FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) },modifier=Modifier.weight(1f))
-                RecordMenu(group.title,!editing,{groupEditId=group.id;groupName=group.title;newGroup=true}){trash,now->trash.trashRecipeGroup(group.id,now);if(filter==group.id)filter=""}
-            } }
-            } else if (filter.isNotEmpty()) {
-                item { FilterChip(false, { filter = "" }, label = { Text("Искать во всех рецептах") }) }
-            }
-            val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (it.title.contains(query, true) || it.ingredients.contains(query, true)) }
-            if (visible.isEmpty()) item { EmptyState("Нет рецептов", "Импортируйте рецепт по ссылке или добавьте его вручную.") }
-            items(visible, key = { it.id }) { recipe ->
-                OutlinedCard(
-                    onClick = { if (!editing) open(recipe) },
-                    enabled = !editing,
-                    modifier = Modifier.fillMaxWidth().testTag("recipe-card-" + recipe.id)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        RecipeThumbnail(recipe)
-                        Column(Modifier.weight(1f)) {
-                            Text(recipe.title, style = MaterialTheme.typography.titleMedium)
-                            val details = listOf(recipe.servings, recipe.duration).filter { it.isNotBlank() }.joinToString(" · ")
-                            if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(onClick = { scope.launch { dao.setFavorite(recipe.id, !recipe.isFavorite) } }, enabled = !editing) { Text(if (recipe.isFavorite) "★" else "☆") }
-                        RecordMenu(recipe.title,!editing,{open(recipe)}){trash,now->trash.trashRecipe(recipe.id,now)}
+            item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("Рецепты", style = MaterialTheme.typography.headlineLarge, modifier=Modifier.weight(1f))
+                Box {
+                    IconButton(onClick={addMenu=true},enabled=!busy&&!editing,modifier=Modifier.testTag("recipe-add-menu")){Text("+",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)}
+                    DropdownMenu(addMenu,{addMenu=false}) {
+                        DropdownMenuItem(text={Text("Импорт по ссылке")},onClick={addMenu=false;importUrl="";error="";importDialog=true})
+                        DropdownMenuItem(text={Text("Новый рецепт вручную")},onClick={addMenu=false;open(null)})
+                        DropdownMenuItem(text={Text("Новая группа")},onClick={addMenu=false;groupEditId="";groupName="";newGroup=true})
+                        DropdownMenuItem(text={Text("Управление категориями")},onClick={addMenu=false;showGroups=!showGroups})
+                        DropdownMenuItem(text={Text("Загрузить фото Chester из ZIP")},onClick={addMenu=false;photoPackPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))})
                     }
                 }
-                OutlinedButton(enabled = !editing && !busy && Ingredients.parse(recipe.ingredients).isNotEmpty(),
-                    onClick = { startTransfer(recipe.ingredients, recipe.title) }, modifier = Modifier.fillMaxWidth().testTag("recipe-transfer-" + recipe.id)) {
-                    Text("Ингредиенты в покупки")
+            } }
+            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск рецептов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } },singleLine=true) }
+            item { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                FilterChip(filter.isEmpty()&&!favoritesOnly,{filter="";favoritesOnly=false},label={Text("Все")})
+                FilterChip(favoritesOnly,{favoritesOnly=!favoritesOnly},label={Text("♡ Избранное")})
+                groups.forEach { group ->
+                    val label=if(group.id.startsWith("chester-"))group.title.lowercase().replaceFirstChar{it.uppercase()} else group.title
+                    FilterChip(filter==group.id,{filter=group.id;favoritesOnly=false},label={Text(label)})
+                }
+            } }
+            if(photoPackMessage.isNotBlank())item{Text(photoPackMessage,color=if(photoPackMessage.startsWith("Не удалось"))MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)}
+            if(showGroups) {
+                items(groups,key={"group-"+it.id}){group->Row(verticalAlignment=Alignment.CenterVertically){
+                    Text(group.title,Modifier.weight(1f))
+                    RecordMenu(group.title,!editing,{groupEditId=group.id;groupName=group.title;newGroup=true}){trash,now->trash.trashRecipeGroup(group.id,now);if(filter==group.id)filter=""}
+                }}
+            }
+            val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (!favoritesOnly || it.isFavorite) && SearchText.matches(query,it.title,it.ingredients+" "+it.sauce) }
+            if (visible.isEmpty()) item {
+                if (catalogueLoading) {
+                    Text("Загрузка каталога Chester…", style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else EmptyState("Нет рецептов", "Импортируйте рецепт по ссылке или добавьте его вручную.")
+            }
+            if(compact)items(visible,key={it.id}){recipe->
+                OutlinedCard(onClick={detailId=recipe.id},enabled=!editing,modifier=Modifier.fillMaxWidth().testTag("recipe-card-"+recipe.id)){
+                    Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        RecipeThumbnail(recipe)
+                        Column(Modifier.weight(1f)){Text(recipe.title,style=MaterialTheme.typography.titleSmall);Text(recipe.duration,style=MaterialTheme.typography.bodySmall)}
+                        IconButton(onClick={scope.launch{dao.setFavorite(recipe.id,!recipe.isFavorite)}}){Text(if(recipe.isFavorite)"♥" else "♡",color=MaterialTheme.colorScheme.primary)}
+                    }
+                }
+            } else {
+                val columns=if(wide)3 else 2
+                items(visible.chunked(columns),key={it.first().id}){row->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        row.forEach{recipe->
+                            OutlinedCard(onClick={detailId=recipe.id},enabled=!editing,modifier=Modifier.weight(1f).testTag("recipe-card-"+recipe.id)) {
+                                Column {
+                                    Box {
+                                        RecipeThumbnail(recipe,Modifier.fillMaxWidth().aspectRatio(1.25f))
+                                        Surface(modifier=Modifier.align(Alignment.TopEnd).padding(4.dp),shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface) {
+                                            IconButton(onClick={scope.launch{dao.setFavorite(recipe.id,!recipe.isFavorite)}}){Text(if(recipe.isFavorite)"♥" else "♡",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleLarge)}
+                                        }
+                                    }
+                                    Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                        Text(recipe.title,style=MaterialTheme.typography.titleSmall)
+                                        if(recipe.duration.isNotBlank())Text(recipe.duration,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                        repeat(columns-row.size){Spacer(Modifier.weight(1f))}
+                    }
                 }
             }
             if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }
@@ -529,7 +568,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                     }
                     val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim(), stepPhotos = stepPhotos, sauce = sauce, isFavorite = recipes.firstOrNull { it.id == id }?.isFavorite ?: false)
                     busy = true
-                    scope.launch { try { dao.save(recipe); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить рецепт" } finally { busy = false } }
+                    scope.launch { try { dao.save(recipe); detailId=recipe.id;editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить рецепт" } finally { busy = false } }
     }
     val editor: @Composable () -> Unit = {
         if (editing) Column(Modifier.fillMaxSize()) {
@@ -587,7 +626,119 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             }
         } else EmptyState("Редактор рецепта", "Выберите рецепт или импортируйте по ссылке.")
     }
-    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Box(Modifier.weight(1f)) { listing() }; Box(Modifier.weight(1f)) { editor() }
-    } else if (editing) editor() else listing()
+    val details: @Composable () -> Unit = {
+        detail?.let { recipe ->
+            RecipeDetails(recipe,groups.firstOrNull{it.id==recipe.groupId}?.title.orEmpty(),wide,
+                favorite={scope.launch{dao.setFavorite(recipe.id,!recipe.isFavorite)}},
+                back={detailId=""},edit={open(recipe)},
+                transfer={selection->startTransfer(recipe.ingredients,recipe.title,selection)})
+        }
+    }
+    if (wide && (editing || detail!=null)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(0.85f)) { listing() }; Box(Modifier.weight(1.35f)) { if(editing)editor() else details() }
+    } else if (editing) editor() else if(detail!=null)details() else listing()
+}
+
+
+private data class DisplayRecipeStep(val number:String,val title:String,val body:String)
+
+private fun displayRecipeSteps(text:String):List<DisplayRecipeStep> {
+    val headings=Regex("""(?m)^ШАГ\s+(\d+)\s*(?:[—–-]\s*)?([^\n]*)$""",RegexOption.IGNORE_CASE).findAll(text).toList()
+    if(headings.isEmpty())return text.takeIf{it.isNotBlank()}?.let{listOf(DisplayRecipeStep("","",""+it))}.orEmpty()
+    val result=mutableListOf<DisplayRecipeStep>()
+    val prefix=text.substring(0,headings.first().range.first).trim()
+    if(prefix.isNotBlank())result.add(DisplayRecipeStep("","",prefix))
+    headings.forEachIndexed{index,match->
+        val end=headings.getOrNull(index+1)?.range?.first ?: text.length
+        result.add(DisplayRecipeStep(match.groupValues[1].toIntOrNull()?.toString() ?: match.groupValues[1],match.groupValues[2].trim(),
+            text.substring(match.range.last+1,end).trim()))
+    }
+    return result
+}
+
+@Composable
+private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()->Unit,back:()->Unit,edit:()->Unit,transfer:(Set<Int>)->Unit) {
+    var selected by rememberSaveable(recipe.id){mutableStateOf(arrayListOf<Int>())}
+    val entries=remember(recipe.ingredients){Ingredients.parse(recipe.ingredients)}
+    val displaySteps=remember(recipe.steps){displayRecipeSteps(recipe.steps)}
+    val photoIds=remember(recipe.stepPhotos){runCatching{org.json.JSONObject(recipe.stepPhotos)}.getOrDefault(org.json.JSONObject())}
+    val scroll=rememberLazyListState()
+    LaunchedEffect(recipe.id){scroll.scrollToItem(0)}
+    val ingredientsCard:@Composable ()->Unit = {
+        PlannerCard {
+            Text("Ингредиенты",style=MaterialTheme.typography.titleLarge)
+            entries.forEachIndexed{index,item->
+                Row(Modifier.fillMaxWidth().toggleable(value=index in selected,role=Role.Checkbox,onValueChange={checked->
+                    selected=ArrayList(selected.filter{it!=index}.let{if(checked)it+index else it})
+                }).padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Checkbox(index in selected,onCheckedChange=null)
+                    Text(item.title,Modifier.weight(1f))
+                    val measure=listOf(item.quantity,item.unit).filter{it.isNotBlank()}.joinToString(" ")
+                    if(measure.isNotBlank())Text(measure,style=MaterialTheme.typography.bodyMedium)
+                }
+                if(index<entries.lastIndex)HorizontalDivider()
+            }
+            if(entries.isEmpty())Text("Ингредиенты не указаны")
+        }
+    }
+    val stepsCard:@Composable ()->Unit = {
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Пошаговое приготовление",style=MaterialTheme.typography.titleLarge)
+            displaySteps.forEach{step->
+                PlannerCard {
+                    val photo=photoIds.optString(step.number)
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.Top){
+                        if(photo.isNotBlank())RecipeStepPhoto(photo,Modifier.width(86.dp).height(95.dp))
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            if(step.number.isNotBlank())Text("Шаг "+step.number,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            if(step.title.isNotBlank())Text(step.title,style=MaterialTheme.typography.titleMedium)
+                            if(step.body.isNotBlank())Text(step.body,style=MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            if(displaySteps.isEmpty())Text("Способ приготовления не указан")
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()){
+        val twoColumns=wide && maxWidth>=520.dp
+        LazyColumn(state=scroll,modifier=Modifier.testTag("recipe-detail"),contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            item {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick=back){Text("Назад")}
+                    Text("Рецепт",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+                    IconButton(onClick=favorite){Text(if(recipe.isFavorite)"♥" else "♡",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.headlineMedium)}
+                    RecordMenu(recipe.title,edit=edit){trash,now->trash.trashRecipe(recipe.id,now)}
+                }
+            }
+            item {
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    RecipeThumbnail(recipe,Modifier.fillMaxWidth().aspectRatio(1.65f),large=true,description="Фото рецепта")
+                    val metadata=listOf(category.lowercase().replaceFirstChar{it.uppercase()},recipe.duration,recipe.servings).filter{it.isNotBlank()}.joinToString(" · ")
+                    if(metadata.isNotBlank())Text(metadata,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(recipe.title,style=MaterialTheme.typography.headlineSmall)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        PlannerButton(enabled=entries.isNotEmpty(),onClick={transfer(selected.toSet())},modifier=Modifier.weight(1.25f).testTag("recipe-transfer-"+recipe.id)){Text("В покупки")}
+                        OutlinedButton(onClick=edit,modifier=Modifier.weight(1f)){Text("Изменить")}
+                    }
+                }
+            }
+            if(twoColumns) {
+                item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Box(Modifier.weight(1f)){ingredientsCard()}
+                    Box(Modifier.weight(1f)){stepsCard()}
+                } }
+            } else item { ingredientsCard() }
+            if(recipe.sauce.isNotBlank())item {
+                Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        Text("Соус, заправка и дополнения",style=MaterialTheme.typography.titleLarge)
+                        Text(recipe.sauce.trim(),style=MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            if(!twoColumns)item { stepsCard() }
+            if(recipe.source.isNotBlank())item { Text(recipe.source,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
 }
