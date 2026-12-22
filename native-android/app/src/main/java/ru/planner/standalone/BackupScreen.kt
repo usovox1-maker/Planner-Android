@@ -91,7 +91,7 @@ fun BackupScreen(back: () -> Unit) {
             catch(e: BackupPreferencesPending){message="Записи восстановлены; настройки будут применены при следующем запуске.";restoreUri=null}
             catch(e: SecurityException){message="Не удалось подтвердить PIN или пароль."}
             catch(e: Exception){message="Не удалось восстановить данные. Проверьте пароль, файл и свободное место."}
-            finally { secret.fill('\\u0000');busy=false }
+            finally { secret.fill(0.toChar());busy=false }
         }
     }
     if(confirmRestore)AlertDialog(onDismissRequest={confirmRestore=false},
