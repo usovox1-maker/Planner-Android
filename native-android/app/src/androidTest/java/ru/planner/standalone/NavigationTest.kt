@@ -337,6 +337,10 @@ class NavigationTest {
         compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
         compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Изменить"))
         click("Изменить")
+        // The editor decodes the image asynchronously, just as the gallery and detail do.
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithContentDescription("Фото рецепта").assertExists()
         click("Отмена")
         compose.onNodeWithTag("recipe-detail").performScrollToNode(hasText("Назад"))
