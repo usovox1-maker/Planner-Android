@@ -31,7 +31,8 @@ fun BackupScreen(back: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var restoreUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
+    var exportUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
     var merge by remember { mutableStateOf(true) }
     var confirmRestore by remember { mutableStateOf(false) }
     val valid = password.length in 8..256 && (!security.configured || pin.length in 6..12)
@@ -55,16 +56,18 @@ fun BackupScreen(back: () -> Unit) {
                     if (security.configured && !authorized) throw SecurityException()
                     backup.export(uri, secret, authorized)
                 }
-                message = "Защищённая копия сохранена"
+                message = "Защищённая копия сохранена";exportUri=null
             } catch (e: CancellationException) { throw e }
             catch (e: SecurityException) { message = "Не удалось подтвердить PIN или сохранить файл" }
             catch (e: Exception) { message = "Не удалось создать копию. Проверьте доступ к файлу, медиа и размер данных." }
             finally { secret.fill('\u0000'); busy = false }
         }
     }
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { execute(it) }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if(uri!=null){exportUri=uri;restoreUri=null;password="";confirmation="";pin="";message=""}
+    }
     val chooseRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        restoreUri=uri;password="";confirmation="";pin="";message=""
+        restoreUri=uri;exportUri=null;password="";confirmation="";pin="";message=""
     }
     fun performRestore() {
         val uri=restoreUri ?: return
@@ -104,7 +107,9 @@ fun BackupScreen(back: () -> Unit) {
         if (security.configured) OutlinedTextField(pin, { pin = it.filter { c -> c in '0'..'9' }.take(12) }, enabled = !busy, label = { Text("PIN раздела «Цикл»") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         if(restoreUri == null) {
             OutlinedTextField(confirmation, { confirmation = it.take(256) }, enabled = !busy, label = { Text("Повторите пароль") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            PlannerButton(enabled = !busy && valid && password == confirmation, onClick = { create.launch("planner-${java.time.LocalDate.now()}.planner") }) { Text("Создать копию") }
+            OutlinedButton(enabled=!busy,onClick={create.launch("planner-${java.time.LocalDate.now()}.planner")}){Text(if(exportUri==null)"Выбрать место сохранения" else "Изменить место сохранения")}
+            if(exportUri!=null)Text("Файл выбран. Введите пароль и создайте копию.")
+            PlannerButton(enabled = !busy && exportUri!=null && valid && password == confirmation, onClick = { execute(exportUri) }) { Text("Создать копию") }
             OutlinedButton(enabled=!busy,onClick={chooseRestore.launch(arrayOf("*/*"))}){Text("Восстановить из копии")}
         } else {
             Text("Файл выбран. Введите пароль резервной копии.")
