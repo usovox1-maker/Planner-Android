@@ -8,6 +8,10 @@ on:
     paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
   workflow_dispatch:
     inputs:
+      sign:
+        description: Sign and test the APK without publishing
+        type: boolean
+        default: false
       publish:
         description: Publish the tested signed APK
         type: boolean
@@ -103,7 +107,7 @@ jobs:
 
 
   signing-preflight:
-    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/approved-dec21')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -111,7 +115,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify new Planner Android signing credentials
+      - name: Verify original Planner Android signing credentials
         env:
           NATIVE_KEYSTORE_B64: ${{ secrets.NATIVE_KEYSTORE_B64 }}
           NATIVE_KEYSTORE_PASSWORD: ${{ secrets.NATIVE_KEYSTORE_PASSWORD }}
@@ -130,16 +134,16 @@ jobs:
           printf '%s' "$NATIVE_KEYSTORE_B64" | base64 -d > "$key"
           actual=$(keytool -exportcert -keystore "$key" -storepass:env NATIVE_KEYSTORE_PASSWORD -alias "$NATIVE_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
           test "$actual" = "$NATIVE_CERT_SHA256" || { echo "::error::Signing certificate does not match the new app identity"; exit 1; }
-          echo "New release certificate matches configured identity."
+          published=$(curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-16/Planner-certificate.sha256 | tr -d '\r\n' | tr '[:upper:]' '[:lower:]')
+          test "$actual" = "$published" || { echo "::error::Signing certificate differs from published version 1.2.0"; exit 1; }
+          echo "Original published certificate verified."
 
 
-  publish:
-    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+  sign-apk:
+    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/approved-dec21')
     needs: [build, device-tests, signing-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -152,7 +156,7 @@ jobs:
         with:
           name: planner-native-release-unsigned
           path: release-input
-      - name: Sign the tested release APK with the new Android identity
+      - name: Sign the tested release APK with the original Android identity
         env:
           NATIVE_KEYSTORE_B64: ${{ secrets.NATIVE_KEYSTORE_B64 }}
           NATIVE_KEYSTORE_PASSWORD: ${{ secrets.NATIVE_KEYSTORE_PASSWORD }}
@@ -179,7 +183,76 @@ jobs:
           "$bt/aapt" dump badging Planner.apk > badging.txt
           grep -q "name='ru.planner.android' versionCode='$code' versionName='$version'" badging.txt
           if grep -q '^application-debuggable' badging.txt; then exit 1; fi
+          printf '%s\n' "$cert" > Planner-certificate.sha256
           sha256sum Planner.apk > Planner.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-native-signed
+          path: |
+            Planner.apk
+            Planner.apk.sha256
+            Planner-certificate.sha256
+            certificate.txt
+            badging.txt
+          if-no-files-found: error
+
+  upgrade-test:
+    needs: sign-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-native-signed
+          path: signed-apk
+      - name: Download and verify existing signed version
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-16/Planner.apk -o previous.apk
+          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-16/Planner.apk.sha256 -o previous.sha256
+          test "$(sha256sum previous.apk | cut -d' ' -f1)" = "$(cut -d' ' -f1 previous.sha256)"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
+          "$bt/apksigner" verify --print-certs previous.apk > previous-cert.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' previous-cert.txt | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$(cat signed-apk/Planner-certificate.sha256)"
+          (cd signed-apk && sha256sum -c Planner.apk.sha256)
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify in-place update preserves a task and a note
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2520
+          script: python3 native-android/upgrade-test.py previous.apk signed-apk/Planner.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-native-upgrade-evidence
+          path: upgrade-evidence/
+
+  publish:
+    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [sign-apk, upgrade-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-native-signed
+          path: .
       - name: Publish exactly the tested APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -199,4 +272,5 @@ jobs:
             echo "::error::Tag already exists; no overwrite attempted"
             exit 1
           fi
-          gh release create "$tag" Planner.apk Planner.apk.sha256 --target "$GITHUB_SHA" --title "Планировщик Android $version" --notes "Новая отдельная версия Планировщика (ru.planner.android). 123 блюда Chester, 20 соусов и 577 встроенных фотографий. Устанавливается рядом со старым приложением; его данные не удаляются и автоматически не переносятся." --latest
+          sha256sum -c Planner.apk.sha256
+          gh release create "$tag" Planner.apk Planner.apk.sha256 Planner-certificate.sha256 --target "$GITHUB_SHA" --title "Планировщик 2 — Android $version" --notes "Обновление Планировщика 2 (ru.planner.android). 123 блюда Chester, 20 соусов и 577 фотографий. Подписано оригинальным ключом и проверено установкой поверх версии 1.2.0." --latest
