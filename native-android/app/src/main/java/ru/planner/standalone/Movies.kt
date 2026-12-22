@@ -263,7 +263,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         detail?.let { movie ->
             LazyColumn(contentPadding=PaddingValues(bottom=84.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    TextButton(onClick={detailId=""}){Text("Назад")}
+                    TextButton(onClick={detailId=""}){Text("К списку")}
                     Spacer(Modifier.weight(1f))
                     OutlinedButton(onClick={open(movie)}){Text("Редактировать")}
                 } }
