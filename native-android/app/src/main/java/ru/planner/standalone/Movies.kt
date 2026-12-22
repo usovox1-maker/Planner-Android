@@ -50,6 +50,8 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     val statuses = listOf("Хочу посмотреть", "Смотрю", "Просмотрено")
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
+    var detailId by rememberSaveable { mutableStateOf("") }
+    val detail = movies.firstOrNull { it.id == detailId }
     var id by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
     var year by rememberSaveable { mutableStateOf("") }
@@ -69,11 +71,6 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     var error by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    LaunchedEffect(dao) {
-        if (dao.countTitle("Вместе до конца") == 0) {
-            dao.save(Movie(UUID.randomUUID().toString(), "Вместе до конца", "", "", "", statuses.first(), 0, "", "", "", isSeries = true))
-        }
-    }
     val prefs=remember { context.getSharedPreferences("movie_display",android.content.Context.MODE_PRIVATE) }
     var layout by rememberSaveable { mutableStateOf(prefs.getString("layout","list") ?: "list") }
     var sort by rememberSaveable { mutableStateOf(prefs.getString("sort","title") ?: "title") }
@@ -97,15 +94,16 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     var importing by rememberSaveable { mutableStateOf(false) }
     var url by rememberSaveable { mutableStateOf("") }
     fun open(movie: Movie?) {
+        if(movie==null) detailId=""
         id = movie?.id ?: UUID.randomUUID().toString()
         title = movie?.title.orEmpty(); year = movie?.year.orEmpty(); genre = movie?.genre.orEmpty()
         description = movie?.description.orEmpty(); status = movie?.status ?: statuses.first()
         rating = movie?.rating ?: 0; comment = movie?.comment.orEmpty(); source = movie?.source.orEmpty()
         poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); isSeries = movie?.isSeries ?: false; error = ""; editing = true
     }
-    LaunchedEffect(request,movies) { if (request == "movie") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:m:")) movies.firstOrNull{it.id==request.removePrefix("open:m:")}?.let{query="";open(it);consumeAdd()} }
-    ReportEditorState(editing || importing,onEditorState)
-    BackHandler(enabled = editing && !busy && !importing) { editing = false }
+    LaunchedEffect(request,movies) { if (request == "movie") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:m:")) movies.firstOrNull{it.id==request.removePrefix("open:m:")}?.let{query="";detailId=it.id;editing=false;consumeAdd()} }
+    ReportEditorState(editing || importing || detail != null,onEditorState)
+    BackHandler(enabled = (editing || detail != null) && !busy && !importing) { if(editing) editing=false else detailId="" }
     if (searchOpen) AlertDialog(
         onDismissRequest = { if (!searchBusy) searchOpen = false },
         title = { Text("Поиск фильма или сериала") },
@@ -129,7 +127,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                             title = result.title; year = result.year; genre = ""; description = result.description
                             status = statuses.first(); rating = 0; comment = ""; source = result.source
                             watchedAt = ""; poster = result.poster; isSeries = result.isSeries
-                            editing = true; searchOpen = false
+                            detailId="";editing = true; searchOpen = false
                         }.padding(vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (result.poster.isNotBlank()) MoviePoster(result.poster, Modifier.width(58.dp).aspectRatio(2f / 3f))
                             else Surface(Modifier.width(58.dp).aspectRatio(2f / 3f), color = MaterialTheme.colorScheme.surfaceVariant) { Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text("Нет постера", style = MaterialTheme.typography.labelSmall) } }
@@ -187,16 +185,13 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     trashTarget?.let{movie->AlertDialog(onDismissRequest={trashTarget=null},title={Text("Переместить в корзину?")},text={Text(movie.title)},confirmButton={TextButton(onClick={
         scope.launch{try{PlannerDb.get(context).trash().trashMovie(movie.id,System.currentTimeMillis());trashTarget=null}catch(e:Exception){error="Не удалось удалить фильм"}}
     }){Text("Удалить")}},dismissButton={TextButton(onClick={trashTarget=null}){Text("Отмена")}})}
-    val visible = sortMovies(movies.filter { SearchText.matches(query,it.title,it.genre+" "+it.description) },sort)
+    val visible = sortMovies(movies.filter { SearchText.matches(query,it.title,it.genre+" "+it.description) },if(sort=="year")"year" else "title")
     val card: @Composable (Movie,Boolean) -> Unit = { movie, gallery ->
         PlannerCard {
             val info:@Composable ()->Unit={
                 Text(movie.title,style=MaterialTheme.typography.titleMedium)
                 Text(listOf(movie.year,movie.genre).filter{it.isNotBlank()}.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
-                Text(movie.status,style=MaterialTheme.typography.labelMedium)
                 if(movie.isSeries)Text("Сериал",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
-                if(movie.rating>0)Text("★ "+movie.rating+"/10")
-                if(movie.watchedAt.isNotBlank())Text(movie.watchedAt,style=MaterialTheme.typography.bodySmall)
             }
             val actions:@Composable ()->Unit={
                 var menu by remember{mutableStateOf(false)}
@@ -204,22 +199,19 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                     TextButton(enabled=!editing,onClick={menu=true},contentPadding=PaddingValues(4.dp)){Text("⋮")}
                     DropdownMenu(menu,{menu=false}){
                         DropdownMenuItem(text={Text("Изменить")},onClick={menu=false;open(movie)})
-                        statuses.forEach { value->DropdownMenuItem(text={Text(value)},onClick={
-                            menu=false;scope.launch{try{dao.save(movie.copy(status=value,watchedAt=if(value=="Просмотрено")movie.watchedAt.ifBlank{LocalDate.now().toString()} else movie.watchedAt))}catch(e:Exception){error="Не удалось сохранить статус"}}
-                        }) }
                         DropdownMenuItem(text={Text("В корзину")},onClick={menu=false;trashTarget=movie})
                     }
                 }
             }
             if(gallery) {
-                Column(Modifier.fillMaxWidth().clickable(enabled=!editing){open(movie)},verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Column(Modifier.fillMaxWidth().clickable(enabled=!editing){detailId=movie.id},verticalArrangement=Arrangement.spacedBy(4.dp)){
                     MoviePoster(movie.poster,Modifier.fillMaxWidth().aspectRatio(2f/3f))
                     info()
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){actions()}
             } else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 MoviePoster(movie.poster,Modifier.width(78.dp).aspectRatio(2f/3f))
-                Column(Modifier.weight(1f).clickable(enabled=!editing){open(movie)},verticalArrangement=Arrangement.spacedBy(3.dp)){info()}
+                Column(Modifier.weight(1f).clickable(enabled=!editing){detailId=movie.id},verticalArrangement=Arrangement.spacedBy(3.dp)){info()}
                 actions()
             }
         }
@@ -255,7 +247,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 EditorHeader("Карточка фильма", busy, title.isNotBlank(), { editing = false }) {
                     val movie = Movie(id, title.trim(), year, genre, description, status, rating, comment, source, watchedAt, poster, isSeries = isSeries)
                     busy = true
-                    scope.launch { try { dao.save(movie); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить фильм" } finally { busy = false } }
+                    scope.launch { try { dao.save(movie); detailId=movie.id;editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить фильм" } finally { busy = false } }
                 }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
@@ -264,16 +256,30 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
             item { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(isSeries, { isSeries = it }); Text("Сериал") } }
             item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанры через запятую") }, trailingIcon = { VoiceInput { genre = it } }); if(genreOptions.isNotEmpty()) CompactChoice("Добавить жанр","",listOf("" to "Выбрать")+genreOptions.map{it to it}){if(it.isNotBlank())genre=(movieGenres(genre)+it).distinct().joinToString(", ")};TextButton(onClick={newGenre=true;genreName=""}){Text("Новый жанр")} }
             item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, trailingIcon = { VoiceInput { description = it } }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
-            item{CompactChoice("Статус",status,statuses.map{it to it}){value->status=value;if(value=="Просмотрено"&&watchedAt.isBlank())watchedAt=LocalDate.now().toString()}}
-            item { Text(if (rating == 0) "Без оценки" else "Оценка: " + rating + "/10"); Slider(rating.toFloat(), { rating = it.toInt() }, valueRange = 0f..10f, steps = 9) }
-            item { OutlinedTextField(comment, { comment = it }, trailingIcon = { VoiceInput { spoken -> comment = if (comment.isBlank()) spoken else comment + " " + spoken } }, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка") }, modifier = Modifier.fillMaxWidth()) }
-            item { if (watchedAt.isNotBlank()) Text("Дата просмотра: " + watchedAt) }
         } else Text("Выбери фильм")
     }
-    if (wide && editing) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.weight(1f)) { listing() }; Box(Modifier.weight(1f)) { editor() }
-    } else if (editing) editor() else listing()
+    val details: @Composable () -> Unit = {
+        detail?.let { movie ->
+            LazyColumn(contentPadding=PaddingValues(bottom=84.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    TextButton(onClick={detailId=""}){Text("Назад")}
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(onClick={open(movie)}){Text("Редактировать")}
+                } }
+                item { MoviePoster(movie.poster,Modifier.fillMaxWidth().height(280.dp)) }
+                item { PlannerCard {
+                    Text(movie.title,style=MaterialTheme.typography.headlineSmall)
+                    Text(listOf(movie.year,movie.genre).filter{it.isNotBlank()}.joinToString(" · "))
+                    if(movie.isSeries)Text("Сериал",color=MaterialTheme.colorScheme.primary)
+                    if(movie.description.isNotBlank())Text(movie.description)
+                } }
+            }
+        }
+    }
+    if (wide && (editing || detail!=null)) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.weight(1f)) { listing() }; Box(Modifier.weight(1f)) { if(editing)editor() else details() }
+    } else if (editing) editor() else if(detail!=null)details() else listing()
 }
 
 @Composable
