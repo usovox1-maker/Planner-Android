@@ -72,21 +72,6 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         selectionStart = body.length; selectionEnd = body.length
         editing = true
     }
-    fun wrapSelection(marker: String) {
-        val start = minOf(selectionStart, selectionEnd).coerceIn(0, body.length)
-        val end = maxOf(selectionStart, selectionEnd).coerceIn(start, body.length)
-        val selected = body.substring(start, end)
-        body = body.replaceRange(start, end, marker + selected + marker)
-        selectionStart = start + marker.length
-        selectionEnd = if (selected.isEmpty()) selectionStart else selectionStart + selected.length
-    }
-    fun prefixLine(prefix: String) {
-        val start = body.lastIndexOf('\n', (selectionStart - 1).coerceAtLeast(0)) + 1
-        body = body.substring(0, start) + prefix + body.substring(start)
-        selectionStart += prefix.length
-        selectionEnd += prefix.length
-    }
-
     LaunchedEffect(request, notes) { if (request == "note") { if (!editing) open(null); consumeAdd() } else if (request.startsWith("open:n:")) notes.firstOrNull { it.id == request.removePrefix("open:n:") }?.let { query = ""; open(it); consumeAdd() } }
     BackHandler(enabled = editing && !saving) { editing = false }
     ReportEditorState(editing,onEditorState)
@@ -105,7 +90,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clickable(enabled = !editing) { open(note) }) {
                             Text((if(note.pinned) "📌 " else "")+note.title.ifBlank { "Без названия" }, style=MaterialTheme.typography.titleMedium)
-                            Text(noteMarkdown(note.body),maxLines=2)
+                            Text(note.body,maxLines=2)
                         }
                         var menu by remember { mutableStateOf(false) }
                         Box {
@@ -137,15 +122,6 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
             if (error) Text("Не удалось сохранить", color = MaterialTheme.colorScheme.error)
             LazyColumn(state = editorScroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Заголовок") }, modifier = Modifier.fillMaxWidth()) }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { wrapSelection("**") }) { Text("Ж") }
-                    OutlinedButton(onClick = { wrapSelection("*") }) { Text("К") }
-                    OutlinedButton(onClick = { prefixLine("## ") }) { Text("Заголовок") }
-                    OutlinedButton(onClick = { prefixLine("- ") }) { Text("•") }
-                    OutlinedButton(onClick = { prefixLine("1. ") }) { Text("1.") }
-                }
-            }
             item { OutlinedTextField(
                 value = TextFieldValue(body, TextRange(selectionStart.coerceIn(0, body.length), selectionEnd.coerceIn(0, body.length))),
                 onValueChange = { value -> body = value.text; selectionStart = value.selection.start; selectionEnd = value.selection.end },
