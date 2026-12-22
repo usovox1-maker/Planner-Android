@@ -331,6 +331,19 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             } } }
         }
         if(!storeMode && showHistory) {
+            if(frequent.isNotEmpty())item { PlannerCard {
+                Text("Часто покупаемые",style=MaterialTheme.typography.titleMedium)
+                frequent.forEach{ entry ->
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(listOf(entry.title,entry.quantity,entry.unit).filter{it.isNotBlank()}.joinToString(" "),Modifier.weight(1f))
+                        TextButton(onClick={execute{
+                            val ingredient=Ingredient(entry.title,entry.quantity,entry.unit)
+                            if(selected.isBlank())dao.addDailyProducts(selectedDay,listOf(ingredient))
+                            else current?.let{dao.addIngredients(it.id,listOf(ingredient))}
+                        }}){Text("+")}
+                    }
+                }
+            } }
             item { PlannerCard { OutlinedTextField(historyQuery,{historyQuery=it},label={Text("Поиск в истории")},trailingIcon={VoiceInput{historyQuery=it}},modifier=Modifier.fillMaxWidth());TextButton(enabled=history.isNotEmpty(),onClick={confirmClear=true}){Text("Очистить историю")};if(history.isEmpty())Text("История пока пуста") } }
             items(history.filter{SearchText.matches(historyQuery,it.title,it.category)},key={"history:"+it.itemId}){e->PlannerCard{Text(e.title,style=MaterialTheme.typography.titleMedium);Text(e.quantity+" "+e.unit);Text(java.time.Instant.ofEpochMilli(e.purchasedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),style=MaterialTheme.typography.bodySmall)}}
         }
