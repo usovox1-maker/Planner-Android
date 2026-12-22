@@ -137,7 +137,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 }
             }
         }, floatingActionButton = {
-            if (!searchOpen && selected in 1..3 && editorStates[selected] != true) QuickAddButton({ add(listOf("task","purchase-current","note","recipe")[selected]) }, { addMenu = true })
+            if (!searchOpen && selected in 2..3 && editorStates[selected] != true) QuickAddButton({ add(listOf("task","purchase-current","note","recipe")[selected]) }, { addMenu = true })
             else if (!searchOpen && selected == 4 && editorStates[4] != true) QuickAddButton({ addMenu = true }, { addMenu = true })
         }, bottomBar = {
             NavigationBar(containerColor = colors.surface, contentColor = colors.onSurface, tonalElevation = 0.dp) { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
@@ -310,7 +310,6 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                 Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { scope.launch { try { movedCount = dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
             }
-            OutlinedButton(onClick = { openShopping("purchase:" + day) }, modifier = Modifier.fillMaxWidth()) { Text("Добавить покупку на эту дату") }
             Surface(shape = RoundedCornerShape(14.dp), color = plannerActionColor(MaterialTheme.colorScheme), contentColor=MaterialTheme.colorScheme.onPrimary) {
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("quick-add").combinedClickable(onClickLabel="Добавить дело", onLongClickLabel="Выбрать тип записи", onClick={ initialTime=""; editingId="" }, onLongClick=addMenu).padding(10.dp),
                     horizontalArrangement=Arrangement.Center, verticalAlignment=Alignment.CenterVertically) {
@@ -370,17 +369,24 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
             if(mode=="day" && hours) items(sorted(tasks.filter { it.completed }), key={it.id}) { task ->
                 TaskRow(task,{scope.launch{dao.complete(task.id,it);ReminderWorker.refresh(context)}},{editingId=task.id})
             }
-            if(mode!="month" && periodLists.isNotEmpty()) item("dated-shopping"){PlannerCard{Text("Покупки",style=MaterialTheme.typography.titleMedium);periodLists.sortedBy{it.day}.forEach{list->TextButton(onClick={openShopping(list.id)}){Text(listLabel(list))}}}}
+            if(mode=="week" && periodLists.isNotEmpty()) item("dated-shopping"){PlannerCard{Text("Покупки",style=MaterialTheme.typography.titleMedium);periodLists.sortedBy{it.day}.forEach{list->TextButton(onClick={openShopping(list.id)}){Text(listLabel(list))}}}}
             if (mode=="day" && day == today && overdue.isNotEmpty()) {
                 item { Text("Просроченные", color = MaterialTheme.colorScheme.error) }
                 items(overdue, key = { "overdue:" + it.id }) { task ->
                     TextButton(onClick = { day = task.day }) { Text(task.day + " · " + task.title) }
                 }
             }
-
+            if(mode=="day" && !contentWide) item("daily-purchases"){DailyPlanPurchases(shopping,day)}
         }
     }
-    list()
+    if(mode=="day" && contentWide) {
+        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Box(Modifier.weight(1f).fillMaxHeight()){list()}
+            LazyColumn(Modifier.weight(1f).fillMaxHeight(),contentPadding=PaddingValues(top=8.dp,bottom=84.dp)){
+                item(key="daily-purchases"){DailyPlanPurchases(shopping,day)}
+            }
+        }
+    } else list()
 }
 
 @Composable
