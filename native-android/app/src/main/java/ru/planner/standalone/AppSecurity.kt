@@ -132,9 +132,10 @@ fun PlannerEntry(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
 
+    val plannerState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     if (configured && locked) {
         AppLockScreen(security) { locked = false }
-    } else {
+    } else plannerState.SaveableStateProvider("unlocked-planner") {
         Planner(tasks, shopping, notes, recipes, movies, birthdays, sharedUrl, consumeShare, widgetRequest, consumeWidget)
     }
 }
