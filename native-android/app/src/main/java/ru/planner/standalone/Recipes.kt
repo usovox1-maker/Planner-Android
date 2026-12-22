@@ -618,3 +618,107 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         Box(Modifier.weight(0.85f)) { listing() }; Box(Modifier.weight(1.35f)) { if(editing)editor() else details() }
     } else if (editing) editor() else if(detail!=null)details() else listing()
 }
+
+
+private data class DisplayRecipeStep(val number:String,val title:String,val body:String)
+
+private fun displayRecipeSteps(text:String):List<DisplayRecipeStep> {
+    val headings=Regex("""(?m)^ШАГ\s+(\d+)\s*(?:[—–-]\s*)?([^\n]*)$""",RegexOption.IGNORE_CASE).findAll(text).toList()
+    if(headings.isEmpty())return text.takeIf{it.isNotBlank()}?.let{listOf(DisplayRecipeStep("","",""+it))}.orEmpty()
+    val result=mutableListOf<DisplayRecipeStep>()
+    val prefix=text.substring(0,headings.first().range.first).trim()
+    if(prefix.isNotBlank())result.add(DisplayRecipeStep("","",prefix))
+    headings.forEachIndexed{index,match->
+        val end=headings.getOrNull(index+1)?.range?.first ?: text.length
+        result.add(DisplayRecipeStep(match.groupValues[1].toIntOrNull()?.toString() ?: match.groupValues[1],match.groupValues[2].trim(),
+            text.substring(match.range.last+1,end).trim()))
+    }
+    return result
+}
+
+@Composable
+private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()->Unit,back:()->Unit,edit:()->Unit,transfer:(Set<Int>)->Unit) {
+    var selected by rememberSaveable(recipe.id){mutableStateOf(arrayListOf<Int>())}
+    val entries=remember(recipe.ingredients){Ingredients.parse(recipe.ingredients)}
+    val displaySteps=remember(recipe.steps){displayRecipeSteps(recipe.steps)}
+    val photoIds=remember(recipe.stepPhotos){runCatching{org.json.JSONObject(recipe.stepPhotos)}.getOrDefault(org.json.JSONObject())}
+    val scroll=rememberLazyListState()
+    LaunchedEffect(recipe.id){scroll.scrollToItem(0)}
+    val ingredientsCard:@Composable ()->Unit = {
+        PlannerCard {
+            Text("Ингредиенты",style=MaterialTheme.typography.titleLarge)
+            entries.forEachIndexed{index,item->
+                Row(Modifier.fillMaxWidth().toggleable(value=index in selected,role=Role.Checkbox,onValueChange={checked->
+                    selected=ArrayList(selected.filter{it!=index}.let{if(checked)it+index else it})
+                }).padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Checkbox(index in selected,onCheckedChange=null)
+                    Text(item.title,Modifier.weight(1f))
+                    val measure=listOf(item.quantity,item.unit).filter{it.isNotBlank()}.joinToString(" ")
+                    if(measure.isNotBlank())Text(measure,style=MaterialTheme.typography.bodyMedium)
+                }
+                if(index<entries.lastIndex)HorizontalDivider()
+            }
+            if(entries.isEmpty())Text("Ингредиенты не указаны")
+        }
+    }
+    val stepsCard:@Composable ()->Unit = {
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Пошаговое приготовление",style=MaterialTheme.typography.titleLarge)
+            displaySteps.forEach{step->
+                PlannerCard {
+                    val photo=photoIds.optString(step.number)
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.Top){
+                        if(photo.isNotBlank())RecipeStepPhoto(photo,Modifier.width(86.dp).height(95.dp))
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            if(step.number.isNotBlank())Text("Шаг "+step.number,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            if(step.title.isNotBlank())Text(step.title,style=MaterialTheme.typography.titleMedium)
+                            if(step.body.isNotBlank())Text(step.body,style=MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            if(displaySteps.isEmpty())Text("Способ приготовления не указан")
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()){
+        val twoColumns=wide && maxWidth>=520.dp
+        LazyColumn(state=scroll,modifier=Modifier.testTag("recipe-detail"),contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            item {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick=back){Text("Назад")}
+                    Text("Рецепт",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+                    IconButton(onClick=favorite){Text(if(recipe.isFavorite)"♥" else "♡",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.headlineMedium)}
+                    RecordMenu(recipe.title,edit=edit){trash,now->trash.trashRecipe(recipe.id,now)}
+                }
+            }
+            item {
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    RecipeThumbnail(recipe,Modifier.fillMaxWidth().aspectRatio(1.65f),large=true,description="Фото рецепта")
+                    val metadata=listOf(category.lowercase().replaceFirstChar{it.uppercase()},recipe.duration,recipe.servings).filter{it.isNotBlank()}.joinToString(" · ")
+                    if(metadata.isNotBlank())Text(metadata,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(recipe.title,style=MaterialTheme.typography.headlineSmall)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        PlannerButton(enabled=entries.isNotEmpty(),onClick={transfer(selected.toSet())},modifier=Modifier.weight(1.25f).testTag("recipe-transfer-"+recipe.id)){Text("В покупки")}
+                        OutlinedButton(onClick=edit,modifier=Modifier.weight(1f)){Text("Изменить")}
+                    }
+                }
+            }
+            if(twoColumns) {
+                item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Box(Modifier.weight(1f)){ingredientsCard()}
+                    Box(Modifier.weight(1f)){stepsCard()}
+                } }
+            } else item { ingredientsCard() }
+            if(recipe.sauce.isNotBlank())item {
+                Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        Text("Соус, заправка и дополнения",style=MaterialTheme.typography.titleLarge)
+                        Text(recipe.sauce.trim(),style=MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            if(!twoColumns)item { stepsCard() }
+            if(recipe.source.isNotBlank())item { Text(recipe.source,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
