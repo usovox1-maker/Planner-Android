@@ -10,7 +10,7 @@ import androidx.compose.ui.text.font.FontWeight
 
 internal fun plannerColors(dark: Boolean): ColorScheme = if (dark) darkColorScheme(
     primary = Color(0xFF56C8B8), onPrimary = Color(0xFF102C30), primaryContainer = Color(0xFF28555A), onPrimaryContainer = Color(0xFFF0F5F4),
-    secondary = Color(0xFF087F77), onSecondary = Color(0xFF102C30), secondaryContainer = Color(0xFF28555A), onSecondaryContainer = Color(0xFFF0F5F4),
+    secondary = Color(0xFF087F77), onSecondary = Color.White, secondaryContainer = Color(0xFF28555A), onSecondaryContainer = Color(0xFFF0F5F4),
     tertiary = Color(0xFFB0DBD5), onTertiary = Color(0xFF102C30), tertiaryContainer = Color(0xFF28555A), onTertiaryContainer = Color(0xFFF0F5F4),
     background = Color(0xFF102C30), onBackground = Color(0xFFF0F5F4), surface = Color(0xFF1C3C40), onSurface = Color(0xFFF0F5F4),
     surfaceVariant = Color(0xFF28555A), onSurfaceVariant = Color(0xFFD1E6E3), outline = Color(0xFF82A8A7), outlineVariant = Color(0xFF42676A),
@@ -28,8 +28,9 @@ internal fun plannerColors(dark: Boolean): ColorScheme = if (dark) darkColorSche
     inverseSurface = Color(0xFF1C3C40), inverseOnSurface = Color(0xFFF0F5F4), inversePrimary = Color(0xFF56C8B8)
 )
 
+// The approved filled-action accent is secondary; primary remains a high-contrast text/icon tint.
 internal fun plannerActionColor(colors: ColorScheme): Color =
-    colors.primary
+    colors.secondary
 
 internal fun plannerTypography(dark: Boolean): Typography {
     val base = Typography()
@@ -45,7 +46,7 @@ internal fun PlannerButton(onClick: () -> Unit, modifier: Modifier = Modifier, e
                            content: @Composable RowScope.() -> Unit) {
     Button(onClick = onClick, modifier = modifier, enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = plannerActionColor(MaterialTheme.colorScheme),
-            contentColor = MaterialTheme.colorScheme.onPrimary), content = content)
+            contentColor = MaterialTheme.colorScheme.onSecondary), content = content)
 }
 
 @Composable

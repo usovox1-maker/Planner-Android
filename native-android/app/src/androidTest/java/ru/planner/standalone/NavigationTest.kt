@@ -270,6 +270,38 @@ class NavigationTest {
         org.junit.Assert.assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, plannerTypography(false).bodyLarge.fontWeight)
         org.junit.Assert.assertTrue((colors.onPrimary.luminance() + .05f) / (plannerActionColor(colors).luminance() + .05f) >= 4.5f)
     }
+    @Test fun darkThemeUsesApprovedAccentAndReadableActionText() {
+        val colors = plannerColors(true)
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFF087F77), plannerActionColor(colors))
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFF102C30), colors.background)
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFF1C3C40), colors.surface)
+        org.junit.Assert.assertEquals(androidx.compose.ui.graphics.Color(0xFFF0F5F4), colors.onBackground)
+        org.junit.Assert.assertTrue((colors.onSecondary.luminance() + .05f) / (plannerActionColor(colors).luminance() + .05f) >= 4.5f)
+    }
+
+    @Test fun chesterRecipeShowsBundledPhotoInGalleryAndDetails() {
+        val context = compose.activity
+        val catalog = org.json.JSONObject(context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() })
+        val entry = catalog.getJSONArray("recipes").getJSONObject(0)
+        val id = entry.getString("id")
+        val title = entry.getString("title")
+        click("Рецепты")
+        val prefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
+        compose.waitUntil(60000) { prefs.getBoolean("bundled_photos_v1", false) }
+        field("Поиск рецептов", title)
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-$id"))
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Главное фото: $title", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Главное фото: $title", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasTestTag("recipe-card-$id") and hasClickAction()).performClick()
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
+        compose.onNodeWithTag("recipe-detail").assertExists()
+    }
+
     @Test fun savedRecipeShowsMainPhotoInListAndEditor() {
         val context = compose.activity
         val id = java.util.UUID.randomUUID().toString()

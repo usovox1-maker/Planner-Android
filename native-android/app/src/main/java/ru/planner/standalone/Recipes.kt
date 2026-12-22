@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,8 +147,9 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val context = LocalContext.current
     var message by rememberSaveable { mutableStateOf("") }
     var photoPackMessage by rememberSaveable { mutableStateOf("") }
+    val seedPrefs = remember(context) { context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE) }
+    var catalogueLoading by remember(dao) { mutableStateOf(!seedPrefs.getBoolean("seeded", false)) }
     LaunchedEffect(dao) {
-        val seedPrefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
         if (seedPrefs.getBoolean("seeded", false) && seedPrefs.getBoolean("bundled_photos_v1", false)) return@LaunchedEffect
         try {
             val catalogText = withContext(Dispatchers.IO) { context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() } }
@@ -179,11 +181,6 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             readEntries("sauces")
             val seededGroups = groupTitles.map { title -> RecipeGroup("chester-group-" + title.hashCode().toUInt().toString(16), title) }
             withContext(Dispatchers.IO) {
-                // A previously seeded catalogue must not be restored after the owner deletes recipes.
-                if (!seedPrefs.getBoolean("seeded", false)) {
-                    dao.seedChesterIfEmpty(seededGroups, all.map { it.copy(photo = "", stepPhotos = "{}") })
-                    seedPrefs.edit().putBoolean("seeded", true).apply()
-                }
                 val directory = File(context.filesDir, "recipe_photos")
                 check(directory.isDirectory || directory.mkdirs()) { "Не удалось создать папку фотографий" }
                 fun copyPhoto(photoId: String) {
@@ -199,7 +196,23 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         check(temporary.renameTo(target)) { "Не удалось сохранить фотографию $photoId" }
                     } finally { temporary.delete() }
                 }
+                // Publish a new catalogue only after all referenced files exist. If copying is
+                // interrupted, no partially populated catalogue reaches the user; retry is safe.
+                // A previously seeded catalogue must not be restored after the owner deletes recipes.
+                if (!seedPrefs.getBoolean("seeded", false)) {
+                    if (dao.chesterCount() == 0) {
+                        all.forEach { entry ->
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            if (entry.photo.isNotBlank()) copyPhoto(entry.photo)
+                            val photos = org.json.JSONObject(entry.stepPhotos)
+                            photos.keys().forEach { copyPhoto(photos.getString(it)) }
+                        }
+                        dao.seedChesterIfEmpty(seededGroups, all)
+                    }
+                    seedPrefs.edit().putBoolean("seeded", true).apply()
+                }
                 all.forEach { entry ->
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val existing = dao.recipeById(entry.id) ?: return@forEach
                     if (entry.photo.isNotBlank() && (existing.photo.isBlank() || existing.photo == entry.photo)) {
                         copyPhoto(entry.photo)
@@ -228,6 +241,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             throw error
         } catch (error: Exception) {
             message = "Не удалось загрузить каталог Chester: ${error.message?.take(100).orEmpty()}"
+        } finally {
+            catalogueLoading = false
         }
     }
     var importDialog by rememberSaveable { mutableStateOf(false) }
@@ -505,7 +520,12 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 }}
             }
             val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (!favoritesOnly || it.isFavorite) && SearchText.matches(query,it.title,it.ingredients+" "+it.sauce) }
-            if (visible.isEmpty()) item { EmptyState("Нет рецептов", "Импортируйте рецепт по ссылке или добавьте его вручную.") }
+            if (visible.isEmpty()) item {
+                if (catalogueLoading) {
+                    Text("Загрузка каталога Chester…", style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else EmptyState("Нет рецептов", "Импортируйте рецепт по ссылке или добавьте его вручную.")
+            }
             if(compact)items(visible,key={it.id}){recipe->
                 OutlinedCard(onClick={detailId=recipe.id},enabled=!editing,modifier=Modifier.fillMaxWidth().testTag("recipe-card-"+recipe.id)){
                     Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

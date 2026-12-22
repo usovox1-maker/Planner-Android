@@ -46,7 +46,7 @@ internal fun DailyProgress(done: Int, total: Int, modifier: Modifier = Modifier)
                 val inset = sw / 2
                 val bounds = Size(size.width - sw, size.height - sw)
                 drawArc(colors.primaryContainer, -90f, 360f, false, Offset(inset,inset), bounds, style = Stroke(sw, cap = StrokeCap.Round))
-                if (percent > 0) drawArc(plannerActionColor(colors), -90f, percent * 3.6f, false, Offset(inset,inset), bounds, style = Stroke(sw, cap = StrokeCap.Round))
+                if (percent > 0) drawArc(colors.primary, -90f, percent * 3.6f, false, Offset(inset,inset), bounds, style = Stroke(sw, cap = StrokeCap.Round))
             }
             Text(if(total==0) "—" else if(percent==100) "✓" else "$percent%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }

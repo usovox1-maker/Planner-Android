@@ -310,7 +310,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                 Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { scope.launch { try { movedCount = dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
             }
-            Surface(shape = RoundedCornerShape(14.dp), color = plannerActionColor(MaterialTheme.colorScheme), contentColor=MaterialTheme.colorScheme.onPrimary) {
+            Surface(shape = RoundedCornerShape(14.dp), color = plannerActionColor(MaterialTheme.colorScheme), contentColor=MaterialTheme.colorScheme.onSecondary) {
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("quick-add").combinedClickable(onClickLabel="Добавить дело", onLongClickLabel="Выбрать тип записи", onClick={ initialTime=""; editingId="" }, onLongClick=addMenu).padding(10.dp),
                     horizontalArrangement=Arrangement.Center, verticalAlignment=Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_nav_add),null); Spacer(Modifier.width(8.dp)); Text("Добавить дело", style=MaterialTheme.typography.titleMedium)
