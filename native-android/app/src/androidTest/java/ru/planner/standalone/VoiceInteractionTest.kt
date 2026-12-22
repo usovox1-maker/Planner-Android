@@ -157,7 +157,12 @@ class VoiceInteractionTest {
         click("Дополнительные списки")
         compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("shopping-list-" + id))
         compose.onNodeWithTag("shopping-list-" + id).performClick()
-        compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("shopping-product-mic"))
+        // Selecting a list closes the picker and restores the quick-entry card at index 0.
+        // Its microphone tag is on a nested trailing icon (unmerged semantics).
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("shopping-list-" + id).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag(controls).performScrollToIndex(0)
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Что купить?").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("А диктовка "+id.take(6)).assertExists()
         compose.runOnIdle { registry.spoken="свинина колбаса молоко 1 л говядины";registry.canceled=false;registry.failLaunch=false }
         compose.onNode(hasTestTag("voice-input") and hasAnyAncestor(hasTestTag("shopping-product-mic")),useUnmergedTree=true).performClick()
         compose.onNodeWithTag("voice-start-system").performClick()
