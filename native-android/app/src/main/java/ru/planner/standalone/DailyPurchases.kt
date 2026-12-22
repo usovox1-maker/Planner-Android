@@ -45,11 +45,11 @@ internal fun PurchaseQuickEntry(key:String, add:suspend (List<Ingredient>)->Unit
             label={Text("Что купить?")},modifier=Modifier.fillMaxWidth(),
             trailingIcon={Box(Modifier.testTag("shopping-product-mic")){VoiceInput{voiceText=it;voiceOpen=true}}})
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-            TextButton(onClick={quantity=((quantity.toIntOrNull()?:1)-1).coerceAtLeast(1).toString()},contentPadding=PaddingValues(0.dp)){Text("−")}
+            TextButton(modifier=Modifier.width(36.dp),onClick={quantity=((quantity.toIntOrNull()?:1)-1).coerceAtLeast(1).toString()},contentPadding=PaddingValues(0.dp)){Text("−")}
             OutlinedTextField(quantity,{quantity=it},label={Text("Кол-во")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
-            TextButton(onClick={quantity=((quantity.toIntOrNull()?:0)+1).toString()},contentPadding=PaddingValues(0.dp)){Text("+")}
+            TextButton(modifier=Modifier.width(36.dp),onClick={quantity=((quantity.toIntOrNull()?:0)+1).toString()},contentPadding=PaddingValues(0.dp)){Text("+")}
             OutlinedTextField(unit,{unit=it},label={Text("Ед.")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
-            Button(onClick={submit(listOf(Ingredient(name.trim(),quantity.trim(),unit.trim())))},enabled=!busy&&name.isNotBlank(),contentPadding=PaddingValues(horizontal=12.dp)){Text("+")}
+            Button(modifier=Modifier.testTag("purchase-inline-add"),onClick={submit(listOf(Ingredient(name.trim(),quantity.trim(),unit.trim())))},enabled=!busy&&name.isNotBlank(),contentPadding=PaddingValues(horizontal=12.dp)){Text("+")}
         }
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
     }
@@ -73,7 +73,7 @@ internal fun DailyPlanPurchases(dao:ShoppingDao,day:String) {
     PlannerCard {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Text("Покупки (${entries.size})",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
-            TextButton(onClick={adding=!adding}){Text(if(adding)"−" else "+")}
+            TextButton(modifier=Modifier.testTag("day-purchase-add"),onClick={adding=!adding}){Text(if(adding)"−" else "+")}
         }
         if(adding)PurchaseQuickEntry(day){dao.addDailyProducts(day,it)}
         if(entries.isEmpty()&&!adding)Text("Нет покупок",color=MaterialTheme.colorScheme.onSurfaceVariant)
