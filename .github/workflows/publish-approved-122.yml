@@ -1,0 +1,86 @@
+# One-time owner-approved publication. No signing credentials in this workflow.
+name: Publish approved Planner 1.2.2
+on:
+  workflow_run:
+    workflows: ["Planner Android CI and release"]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: release-planner-android-v1-18
+  cancel-in-progress: false
+jobs:
+  verified-release:
+    if: github.repository == 'usovox1-maker/Planner-Android' && github.event.workflow_run.id == 51272934312 && github.event.workflow_run.head_sha == '269de5c900be483ef02723e6a8ee1e3ff9debd1c' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APPROVED_SHA: 269de5c900be483ef02723e6a8ee1e3ff9debd1c
+      APPROVED_RUN: '51272934312'
+      TAG: android-v1-18
+    steps:
+      - name: Verify only the approved run and all required successful jobs
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APPROVED_RUN")
+          jq -e --arg sha "$APPROVED_SHA" --arg repo "$GITHUB_REPOSITORY" '.head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success" and .workflow_id == 462301621 and .head_repository.full_name == $repo' <<< "$run" >/dev/null
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APPROVED_RUN/jobs?per_page=100")
+          jq -e '[.jobs[] | select(.conclusion == "success") | .name] as $passed | ["build", "device-tests (cover, 1080x2520)", "device-tests (unfolded, 1968x2184)", "signing-preflight", "sign-apk", "upgrade-test"] | all(. as $name | $passed | index($name) != null)' <<< "$jobs" >/dev/null
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "::error::Release already exists; never overwrite"; exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then echo "::error::Tag already exists; never overwrite"; exit 1; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-native-signed
+          path: release-input
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-native-upgrade-evidence
+          path: upgrade-evidence
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Re-verify certificate, version, checksum and upgrade result
+        run: |
+          set -euo pipefail
+          (cd release-input && sha256sum -c Planner.apk.sha256)
+          grep -Fq 'PASS: 17 -> 18;' upgrade-evidence/result.txt
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
+          "$bt/apksigner" verify --print-certs release-input/Planner.apk > certificate-verified.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' certificate-verified.txt | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$(cat release-input/Planner-certificate.sha256)"
+          previous=$(curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-17/Planner-certificate.sha256 | tr -d '\r\n' | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$previous"
+          "$bt/zipalign" -c -P 16 4 release-input/Planner.apk
+          "$bt/aapt" dump badging release-input/Planner.apk > badging-verified.txt
+          grep -Fq "name='ru.planner.android' versionCode='18' versionName='1.2.2'" badging-verified.txt
+          if grep -q '^application-debuggable' badging-verified.txt; then exit 1; fi
+          python3 - <<'PY'
+          import io, json, zipfile
+          with zipfile.ZipFile("release-input/Planner.apk") as apk:
+              movies=json.loads(apk.read("assets/movies/catalog.json"))["movies"]
+              expected={m["poster"]+".jpg" for m in movies}
+              assert len(movies)==len(expected)==130
+              actual=set()
+              for i in range(13):
+                  with zipfile.ZipFile(io.BytesIO(apk.read(f"assets/movies/poster-pack-{i:02}.zip"))) as pack:
+                      assert pack.testzip() is None
+                      for n in pack.namelist():
+                          assert n not in actual and pack.read(n).startswith(b"\xff\xd8")
+                          actual.add(n)
+              assert actual==expected
+              assert len([n for n in apk.namelist() if n.startswith("assets/chester/photos/") and n.endswith(".jpg")])==577
+          print("Verified 130 film posters and 577 Chester photos in the signed APK.")
+          PY
+      - name: Create verified draft then publish the exact approved APK
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" release-input/Planner.apk release-input/Planner.apk.sha256 release-input/Planner-certificate.sha256 --repo "$GITHUB_REPOSITORY" --target "$APPROVED_SHA" --draft --title "Планировщик 2 — Android 1.2.2" --notes "130 фильмов с постерами, которые доступны без интернета. Коллекция добавляется один раз без перезаписи существующих записей. 123 блюда Chester, 20 соусов и 577 фотографий сохранены. Подпись оригинальная; обновление поверх 1.2.1 проверено."
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets,targetCommitish)
+          jq -e --arg sha "$APPROVED_SHA" '.isDraft and .targetCommitish == $sha and ([.assets[].name] | sort) == ["Planner-certificate.sha256","Planner.apk","Planner.apk.sha256"] and all(.assets[]; .size>0)' <<< "$draft" >/dev/null
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url,assets | jq -e '(.isDraft | not) and (.isPrerelease | not) and (.assets|length)==3'
