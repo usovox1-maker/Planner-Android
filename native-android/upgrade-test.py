@@ -114,11 +114,16 @@ def assert_task(prefix):
 
 
 def main():
-    old, new = sys.argv[1:3]
+    if len(sys.argv) != 5:
+        raise SystemExit("Usage: upgrade-test.py OLD.apk NEW.apk OLD_VERSION_CODE NEW_VERSION_CODE")
+    old, new, old_code, new_code = sys.argv[1:]
+    old_code, new_code = int(old_code), int(new_code)
+    if old_code < 17 or new_code != old_code + 1:
+        raise ValueError("Expected consecutive version codes starting at 17")
     adb("shell", "wm", "size", "1080x2520")
     adb("shell", "wm", "density", "420")
     adb("install", "-g", old, timeout=120)
-    assert_version(17)
+    assert_version(old_code)
     launch()
     tap_text("Добавить дело")
     input_field(0, TASK)
@@ -136,7 +141,7 @@ def main():
     result = adb("install", "-r", new, timeout=120).decode()
     if "Success" not in result:
         raise RuntimeError("Android did not accept the in-place update")
-    assert_version(18)
+    assert_version(new_code)
     launch()
     assert_task("after")
     assert_note("after")
@@ -153,8 +158,8 @@ def main():
     adb("shell", "am", "force-stop", PACKAGE)
     launch()
     assert_task("restart")
-    print("PASS: real signed APK update 17 -> 18; task, note and bundled film poster verified.")
-    (EVIDENCE / "result.txt").write_text("PASS: 17 -> 18; task, note title and body survived in-place installation; bundled film poster rendered.\n")
+    print(f"PASS: real signed APK update {old_code} -> {new_code}; task, note and bundled film poster verified.")
+    (EVIDENCE / "result.txt").write_text(f"PASS: {old_code} -> {new_code}; task, note title and body survived in-place installation; bundled film poster rendered.\n")
 
 
 try:

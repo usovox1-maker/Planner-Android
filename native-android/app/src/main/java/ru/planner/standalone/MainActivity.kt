@@ -336,7 +336,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                     val expanded=date.toString() in expandedDays
                     item("week-$date"){PlannerCard{
                         Row(
-                            Modifier.fillMaxWidth().clickable {
+                            Modifier.fillMaxWidth().testTag("week-day-$date").clickable {
                                 expandedDays = if (expanded) expandedDays - date.toString() else expandedDays + date.toString()
                             }.padding(vertical=6.dp),
                             verticalAlignment=Alignment.CenterVertically

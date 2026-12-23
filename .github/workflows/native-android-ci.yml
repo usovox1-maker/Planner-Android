@@ -1,7 +1,7 @@
 name: Planner Android CI and release
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'release/android-1.2.3-approved']
     paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
   pull_request:
     branches: ['main']
@@ -13,9 +13,14 @@ on:
         type: boolean
         default: false
       publish:
-        description: Publish the tested signed APK
+        description: Publish the tested signed APK (only after owner approval)
         type: boolean
         default: false
+      release_notes:
+        description: Owner-approved release notes (required when publishing)
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -126,7 +131,7 @@ jobs:
 
 
   signing-preflight:
-    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
+    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.3-approved' && github.event.before == 'ed52d3f2ebd4cbf4838fa167326cb45773ac1858' && github.event.head_commit.message == 'Release Planner Android 1.2.3 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -159,7 +164,7 @@ jobs:
 
 
   sign-apk:
-    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
+    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.3-approved' && github.event.before == 'ed52d3f2ebd4cbf4838fa167326cb45773ac1858' && github.event.head_commit.message == 'Release Planner Android 1.2.3 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     needs: [build, device-tests, signing-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -228,8 +233,15 @@ jobs:
       - name: Download and verify existing signed version
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-17/Planner.apk -o previous.apk
-          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-17/Planner.apk.sha256 -o previous.sha256
+          code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' native-android/app/build.gradle.kts)
+          if ! [[ "$code" =~ ^[1-9][0-9]*$ ]] || (( code < 18 )); then
+            echo "::error::Expected a valid versionCode of 18 or later"; exit 1
+          fi
+          previous_code=$((code - 1))
+          printf "UPGRADE_FROM_CODE=%s\nUPGRADE_TO_CODE=%s\n" "$previous_code" "$code" >> "$GITHUB_ENV"
+          previous_url="https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-$previous_code"
+          curl --fail --silent --show-error --location --retry 3 "$previous_url/Planner.apk" -o previous.apk
+          curl --fail --silent --show-error --location --retry 3 "$previous_url/Planner.apk.sha256" -o previous.sha256
           test "$(sha256sum previous.apk | cut -d' ' -f1)" = "$(cut -d' ' -f1 previous.sha256)"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
@@ -250,7 +262,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2520
-          script: python3 native-android/upgrade-test.py previous.apk signed-apk/Planner.apk
+          script: python3 native-android/upgrade-test.py previous.apk signed-apk/Planner.apk "$UPGRADE_FROM_CODE" "$UPGRADE_TO_CODE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -258,7 +270,7 @@ jobs:
           path: upgrade-evidence/
 
   publish:
-    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.3-approved' && github.event.before == 'ed52d3f2ebd4cbf4838fa167326cb45773ac1858' && github.event.head_commit.message == 'Release Planner Android 1.2.3 - owner approved'))
     needs: [sign-apk, upgrade-test]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -272,24 +284,60 @@ jobs:
         with:
           name: planner-native-signed
           path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-native-upgrade-evidence
+          path: upgrade-evidence
       - name: Publish exactly the tested APK
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           set -euo pipefail
           code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' native-android/app/build.gradle.kts)
           version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"$/\1/p' native-android/app/build.gradle.kts)
           test -n "$code" && test -n "$version"
           tag="android-v1-$code"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = "refs/heads/release/android-1.2.3-approved"
+            test "$code" = 19 && test "$version" = "1.2.3" || exit 1
+            test "$(git rev-parse HEAD^)" = "ed52d3f2ebd4cbf4838fa167326cb45773ac1858"
+            test "$(git log -1 --format=%s)" = "Release Planner Android 1.2.3 - owner approved"
+            RELEASE_NOTES="Техническое обновление 1.2.3. Дополнительные проверки недельного плана, переноса задач, защиты PIN, настроек уведомлений и резервного копирования фильмов с постерами. Сохранены 130 фильмов, 123 блюда Chester, 20 соусов и 577 фотографий. Внешний вид и функции не изменены. APK подписан исходным ключом; обновление с 1.2.2 проверено на эмуляторе."
+          fi
+          if [[ -z "${RELEASE_NOTES//[[:space:]]/}" ]]; then echo "::error::Owner-approved release notes are required"; exit 1; fi
+          grep -Fq "PASS: $((code - 1)) -> $code;" upgrade-evidence/result.txt
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "::error::Release already exists; bump versionCode before publishing"
             exit 1
           fi
           git fetch origin main
-          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse origin/main)" = "ed52d3f2ebd4cbf4838fa167326cb45773ac1858"
+          else
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+          fi
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
             echo "::error::Tag already exists; no overwrite attempted"
             exit 1
           fi
           sha256sum -c Planner.apk.sha256
-          gh release create "$tag" Planner.apk Planner.apk.sha256 Planner-certificate.sha256 --target "$GITHUB_SHA" --title "Планировщик 2 — Android $version" --notes "Обновление Планировщика 2 (ru.planner.android). Добавлена коллекция из 130 фильмов с постерами. 123 блюда Chester, 20 соусов и 577 фотографий сохранены. Подписано оригинальным ключом и проверено установкой поверх версии 1.2.1." --latest
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
+          "$bt/apksigner" verify --print-certs Planner.apk > verified-certificate.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' verified-certificate.txt | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$(cat Planner-certificate.sha256)"
+          previous=$(curl --fail --silent --show-error --location --retry 3 "https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-$((code - 1))/Planner-certificate.sha256" | tr -d '\r\n' | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$previous"
+          "$bt/zipalign" -c -P 16 4 Planner.apk
+          "$bt/aapt" dump badging Planner.apk > verified-badging.txt
+          grep -Fq "name='ru.planner.android' versionCode='$code' versionName='$version'" verified-badging.txt
+          if grep -q '^application-debuggable' verified-badging.txt; then exit 1; fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # Fast-forward only, after every required build/device/sign/upgrade job passed.
+            # A concurrent update to main must stop publication.
+            git push origin "$GITHUB_SHA:refs/heads/main"
+            git fetch origin main
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+          fi
+          gh release create "$tag" Planner.apk Planner.apk.sha256 Planner-certificate.sha256 --target "$GITHUB_SHA" --title "Планировщик 2 — Android $version" --notes "$RELEASE_NOTES" --latest

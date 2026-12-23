@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -42,7 +43,7 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit, moveFiveD
     }
     PlannerCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Checkbox(task.completed, complete)
+            Checkbox(task.completed, complete, modifier = Modifier.testTag("task-check-${task.id}"))
             if(task.priority > 0) Surface(color = color, modifier = Modifier.width(3.dp).height(24.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)) {}
             Column(Modifier.weight(1f).clickable(onClick = edit)) {
                 Text(task.title, style = MaterialTheme.typography.bodyLarge,
@@ -52,7 +53,7 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit, moveFiveD
             }
             if(task.priority > 0) Text(TaskPriorities.label(task.priority), color=color, style=MaterialTheme.typography.labelSmall)
             Box {
-                TextButton(onClick = { menu = true }, contentPadding = PaddingValues(2.dp)) { Text("⋮") }
+                TextButton(onClick = { menu = true }, modifier = Modifier.testTag("task-menu-${task.id}"), contentPadding = PaddingValues(2.dp)) { Text("⋮") }
                 DropdownMenu(expanded=menu, onDismissRequest={menu=false}) {
                     DropdownMenuItem(text={Text("Изменить")}, onClick={menu=false;edit()})
                     if(!task.completed) DropdownMenuItem(text={Text("Перенести")}, onClick={menu=false;moveMenu=true})
