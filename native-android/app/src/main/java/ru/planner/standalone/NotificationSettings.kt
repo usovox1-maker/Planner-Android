@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -31,20 +32,20 @@ fun NotificationSettings(back: () -> Unit) {
         TextButton(onClick = back) { Text("Назад") }
         Text("Уведомления", style = MaterialTheme.typography.headlineMedium)
         Text("Один общий звук для всех включённых типов уведомлений.")
-        SettingSwitch("Напоминания о задачах", tasks) { tasks = it; save() }
-        SettingSwitch("Дни рождения", birthdays) { birthdays = it; save() }
+        SettingSwitch("Напоминания о задачах", "tasks_enabled", tasks) { tasks = it; save() }
+        SettingSwitch("Дни рождения", "birthdays_enabled", birthdays) { birthdays = it; save() }
         HorizontalDivider()
-        SettingSwitch("Звук", sound) { sound = it; save() }
-        SettingSwitch("Всплывающие окна", popups) { popups = it; save() }
+        SettingSwitch("Звук", "sound_enabled", sound) { sound = it; save() }
+        SettingSwitch("Всплывающие окна", "popups_enabled", popups) { popups = it; save() }
         HorizontalDivider()
         Text("Уведомления раздела «Цикл» всегда выключены.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun SettingSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingSwitch(title: String, key: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag("notification-$key"))
     }
 }
