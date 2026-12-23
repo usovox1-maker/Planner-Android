@@ -13,9 +13,14 @@ on:
         type: boolean
         default: false
       publish:
-        description: Publish the tested signed APK
+        description: Publish the tested signed APK (only after owner approval)
         type: boolean
         default: false
+      release_notes:
+        description: Owner-approved release notes (required when publishing)
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -228,8 +233,15 @@ jobs:
       - name: Download and verify existing signed version
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-17/Planner.apk -o previous.apk
-          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-17/Planner.apk.sha256 -o previous.sha256
+          code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' native-android/app/build.gradle.kts)
+          if ! [[ "$code" =~ ^[1-9][0-9]*$ ]] || (( code < 18 )); then
+            echo "::error::Expected a valid versionCode of 18 or later"; exit 1
+          fi
+          previous_code=$((code - 1))
+          printf "UPGRADE_FROM_CODE=%s\nUPGRADE_TO_CODE=%s\n" "$previous_code" "$code" >> "$GITHUB_ENV"
+          previous_url="https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-$previous_code"
+          curl --fail --silent --show-error --location --retry 3 "$previous_url/Planner.apk" -o previous.apk
+          curl --fail --silent --show-error --location --retry 3 "$previous_url/Planner.apk.sha256" -o previous.sha256
           test "$(sha256sum previous.apk | cut -d' ' -f1)" = "$(cut -d' ' -f1 previous.sha256)"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
@@ -250,7 +262,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2520
-          script: python3 native-android/upgrade-test.py previous.apk signed-apk/Planner.apk
+          script: python3 native-android/upgrade-test.py previous.apk signed-apk/Planner.apk "$UPGRADE_FROM_CODE" "$UPGRADE_TO_CODE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -275,8 +287,10 @@ jobs:
       - name: Publish exactly the tested APK
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           set -euo pipefail
+          if [[ -z "${RELEASE_NOTES//[[:space:]]/}" ]]; then echo "::error::Owner-approved release notes are required"; exit 1; fi
           code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' native-android/app/build.gradle.kts)
           version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"$/\1/p' native-android/app/build.gradle.kts)
           test -n "$code" && test -n "$version"
@@ -292,4 +306,4 @@ jobs:
             exit 1
           fi
           sha256sum -c Planner.apk.sha256
-          gh release create "$tag" Planner.apk Planner.apk.sha256 Planner-certificate.sha256 --target "$GITHUB_SHA" --title "Планировщик 2 — Android $version" --notes "Обновление Планировщика 2 (ru.planner.android). Добавлена коллекция из 130 фильмов с постерами. 123 блюда Chester, 20 соусов и 577 фотографий сохранены. Подписано оригинальным ключом и проверено установкой поверх версии 1.2.1." --latest
+          gh release create "$tag" Planner.apk Planner.apk.sha256 Planner-certificate.sha256 --target "$GITHUB_SHA" --title "Планировщик 2 — Android $version" --notes "$RELEASE_NOTES" --latest
