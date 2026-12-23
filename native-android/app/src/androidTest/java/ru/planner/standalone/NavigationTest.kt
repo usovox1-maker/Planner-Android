@@ -178,6 +178,20 @@ class NavigationTest {
         compose.onNodeWithText("Карточка фильма").assertExists()
         click("Отмена")
     }
+    @Test fun bundledFilmCardShowsPosterAndDetails() {
+        click("Ещё")
+        click("Фильмы")
+        field("Поиск фильмов", "Crime 101")
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Постер фильма").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("bundled-movie-list")
+        click("Crime 101")
+        compose.onNodeWithText("Редактировать").assertExists()
+        compose.onNodeWithContentDescription("Постер фильма").assertExists()
+        capture("bundled-movie-detail")
+    }
+
     @Test fun movieImportActionIsVisibleAndValidatesLink() {
         click("Ещё")
         click("Фильмы")

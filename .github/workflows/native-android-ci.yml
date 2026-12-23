@@ -53,6 +53,25 @@ jobs:
                   assert actual == expected, (apk, sorted(expected - actual), sorted(actual - expected))
                   print(apk + ": verified all 577 Chester photos")
           PY
+      - name: Verify all 130 bundled movies and posters in both APKs
+        run: |
+          python3 - <<'PY'
+          import io, json, zipfile
+          for apk in ("debug/app-debug.apk", "release/app-release-unsigned.apk"):
+              with zipfile.ZipFile("native-android/app/build/outputs/apk/" + apk) as archive:
+                  movies = json.loads(archive.read("assets/movies/catalog.json"))["movies"]
+                  expected = {m["poster"] + ".jpg" for m in movies}
+                  assert len(movies) == len(expected) == 130
+                  actual = set()
+                  for index in range(13):
+                      with zipfile.ZipFile(io.BytesIO(archive.read(f"assets/movies/poster-pack-{index:02}.zip"))) as pack:
+                          assert pack.testzip() is None
+                          for name in pack.namelist():
+                              assert name not in actual and pack.read(name).startswith(b"\xff\xd8")
+                              actual.add(name)
+                  assert actual == expected, (apk, expected - actual, actual - expected)
+                  print(apk + ": verified all 130 film posters")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: planner-native-debug
@@ -107,7 +126,7 @@ jobs:
 
 
   signing-preflight:
-    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/approved-dec21')
+    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -140,7 +159,7 @@ jobs:
 
 
   sign-apk:
-    if: github.repository == 'usovox1-maker/Planner-Android' && github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/approved-dec21')
+    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     needs: [build, device-tests, signing-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -209,8 +228,8 @@ jobs:
       - name: Download and verify existing signed version
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-16/Planner.apk -o previous.apk
-          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-16/Planner.apk.sha256 -o previous.sha256
+          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-17/Planner.apk -o previous.apk
+          curl --fail --silent --show-error --location --retry 3 https://github.com/usovox1-maker/Planner-Android/releases/download/android-v1-17/Planner.apk.sha256 -o previous.sha256
           test "$(sha256sum previous.apk | cut -d' ' -f1)" = "$(cut -d' ' -f1 previous.sha256)"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
@@ -223,7 +242,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify in-place update preserves a task and a note
+      - name: Verify in-place update preserves a task and a note and imports films
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -273,4 +292,4 @@ jobs:
             exit 1
           fi
           sha256sum -c Planner.apk.sha256
-          gh release create "$tag" Planner.apk Planner.apk.sha256 Planner-certificate.sha256 --target "$GITHUB_SHA" --title "Планировщик 2 — Android $version" --notes "Обновление Планировщика 2 (ru.planner.android). 123 блюда Chester, 20 соусов и 577 фотографий. Подписано оригинальным ключом и проверено установкой поверх версии 1.2.0." --latest
+          gh release create "$tag" Planner.apk Planner.apk.sha256 Planner-certificate.sha256 --target "$GITHUB_SHA" --title "Планировщик 2 — Android $version" --notes "Обновление Планировщика 2 (ru.planner.android). Добавлена коллекция из 130 фильмов с постерами. 123 блюда Chester, 20 соусов и 577 фотографий сохранены. Подписано оригинальным ключом и проверено установкой поверх версии 1.2.1." --latest
