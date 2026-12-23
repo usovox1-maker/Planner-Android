@@ -41,6 +41,8 @@ interface MovieDao {
     @Query("SELECT * FROM movies WHERE deletedAt = 0 ORDER BY title")
     fun movies(): Flow<List<Movie>>
     @Upsert suspend fun save(movie: Movie)
+    @Query("SELECT * FROM movies") suspend fun allForBundledImport(): List<Movie>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertBundled(movie: Movie): Long
     @Query("SELECT COUNT(*) FROM movies WHERE lower(title) = lower(:title) AND deletedAt = 0") suspend fun countTitle(title: String): Int
 }
 

@@ -57,6 +57,9 @@ class MainActivity : FragmentActivity() {
             try { withContext(Dispatchers.IO) { BackupPreferences.applyPending(this@MainActivity, db) } }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { android.widget.Toast.makeText(this@MainActivity, "Не удалось применить настройки копии", android.widget.Toast.LENGTH_LONG).show() }
+            try { withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { BundledMovies.install(applicationContext, db) } }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { android.widget.Toast.makeText(this@MainActivity, "Не удалось загрузить коллекцию фильмов; повторим при следующем запуске", android.widget.Toast.LENGTH_LONG).show() }
             setContent { PlannerEntry(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl, { sharedUrl = "" }, widgetRequest) { widgetRequest = "" } }
         }
     }

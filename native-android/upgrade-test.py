@@ -77,7 +77,7 @@ def input_field(index, value):
     nodes = wait_for(find, f"edit field {index}")
     x, y, right, bottom = nodes[index][1]
     adb("shell", "input", "tap", str(x+(right-x)//3), str((y+bottom)//2))
-    adb("shell", "input", "text", value)
+    adb("shell", "input", "text", value.replace(" ", "%s"))
     wait_text(value)
 
 
@@ -118,7 +118,7 @@ def main():
     adb("shell", "wm", "size", "1080x2520")
     adb("shell", "wm", "density", "420")
     adb("install", "-g", old, timeout=120)
-    assert_version(16)
+    assert_version(17)
     launch()
     tap_text("Добавить дело")
     input_field(0, TASK)
@@ -136,12 +136,25 @@ def main():
     result = adb("install", "-r", new, timeout=120).decode()
     if "Success" not in result:
         raise RuntimeError("Android did not accept the in-place update")
-    assert_version(17)
+    assert_version(18)
     launch()
     assert_task("after")
     assert_note("after")
-    print("PASS: real signed APK update 16 -> 17; task, note title and note body preserved.")
-    (EVIDENCE / "result.txt").write_text("PASS: 16 -> 17; task, note title and body survived in-place installation.\n")
+    tap_text("Ещё", navigation=True)
+    tap_text("Фильмы")
+    input_field(0, "Crime 101")
+    wait_text("Crime 101")
+    wait_text("Постер фильма")
+    shot("after-film-list")
+    tap_text("Crime 101")
+    wait_text("Постер фильма")
+    wait_text("Редактировать")
+    shot("after-film-detail")
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
+    assert_task("restart")
+    print("PASS: real signed APK update 17 -> 18; task, note and bundled film poster verified.")
+    (EVIDENCE / "result.txt").write_text("PASS: 17 -> 18; task, note title and body survived in-place installation; bundled film poster rendered.\n")
 
 
 try:

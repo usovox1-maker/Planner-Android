@@ -116,6 +116,31 @@ PYPHOTO
             adb exec-out screencap -p > "screenshots/$1-section-$label-$theme.png"
         fi
     done
+    # The More menu is the last primary destination. Capture the real movie catalogue in both themes.
+    adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null
+    adb pull /sdcard/planner-window.xml screenshots/window.xml >/dev/null
+    film_xy=$(python3 - <<'PYFILM'
+import re, xml.etree.ElementTree as ET
+for node in ET.parse("screenshots/window.xml").iter("node"):
+    if "Фильмы" in (node.get("text"), node.get("content-desc")):
+        x, y, r, b = map(int, re.findall(r"\d+", node.get("bounds", "")))
+        print((x+r)//2, (y+b)//2)
+        break
+else: raise SystemExit("Missing Films menu entry")
+PYFILM
+)
+    adb shell input tap $film_xy
+    poster_ready=0
+    for attempt in $(seq 1 20); do
+        adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null
+        if adb shell cat /sdcard/planner-window.xml | grep -q 'Постер фильма'; then
+            poster_ready=1
+            break
+        fi
+        sleep 1
+    done
+    test "$poster_ready" = 1
+    adb exec-out screencap -p > "screenshots/$1-movies-$theme.png"
 done
 set_appearance light 100
 # Prove physical screenshot dimensions instead of assuming wm overrides took effect.
