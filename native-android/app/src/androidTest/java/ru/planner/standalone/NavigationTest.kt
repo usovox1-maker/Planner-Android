@@ -186,9 +186,9 @@ class NavigationTest {
             compose.onAllNodesWithContentDescription("Постер фильма").fetchSemanticsNodes().isNotEmpty()
         }
         capture("bundled-movie-list")
-        click("Crime 101")
+        compose.onNode(hasText("Crime 101") and hasClickAction() and !hasSetTextAction()).performClick()
         compose.onNodeWithText("Редактировать").assertExists()
-        compose.onNodeWithContentDescription("Постер фильма").assertExists()
+        compose.onAllNodesWithContentDescription("Постер фильма").onFirst().assertExists()
         capture("bundled-movie-detail")
     }
 
