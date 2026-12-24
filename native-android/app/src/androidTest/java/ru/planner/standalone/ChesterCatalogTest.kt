@@ -74,4 +74,20 @@ class ChesterCatalogTest {
         } finally { db.close() }
         Unit
     }
+    @Test fun restoredSauceIllustrationRetainsCreditButCustomImageDoesNot() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = "chester-sauce-01"
+        val name = java.util.UUID.randomUUID().toString()
+        val dir = java.io.File(context.filesDir, "recipe_photos").apply { mkdirs() }
+        val file = java.io.File(dir, name)
+        try {
+            context.assets.open("chester/sauce-photos/$id.png").use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+            assertNotNull(bundledSauceCredit(context, id, name))
+            file.writeBytes(byteArrayOf(1, 2, 3))
+            assertNull(bundledSauceCredit(context, id, name))
+        } finally { file.delete() }
+    }
+
 }

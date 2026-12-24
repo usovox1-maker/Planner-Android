@@ -40,6 +40,7 @@ import javax.crypto.spec.PBEKeySpec
 
 internal class AppSecurity(context: Context) {
     val preferences: SharedPreferences = context.getSharedPreferences("app_security", Context.MODE_PRIVATE)
+    private val application = context.applicationContext
     private val alias = "planner_app_pin_v1"
     val configured get() = preferences.contains("verifier")
     val biometricEnabled get() = preferences.getBoolean("biometric_enabled", false)
@@ -66,6 +67,7 @@ internal class AppSecurity(context: Context) {
         require(!configured && pin.length in 6..12 && pin.all { it in '0'..'9' })
         val salt = ByteArray(32).also { SecureRandom().nextBytes(it) }
         check(preferences.edit().putString("salt", encode(salt)).putString("verifier", encode(verifier(pin, salt))).commit())
+        ReminderWorker.refresh(application)
     }
 
     fun remainingSeconds(): Long = ((preferences.getLong("until", 0L) - System.currentTimeMillis()).coerceAtLeast(0L) + 999) / 1000

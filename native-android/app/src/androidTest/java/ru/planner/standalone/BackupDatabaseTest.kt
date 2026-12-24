@@ -75,4 +75,49 @@ class BackupDatabaseTest {
             assertEquals(restored.photo, org.json.JSONObject(restored.stepPhotos).getString("Step"))
         } finally { password.fill('\u0000'); file.delete(); db.close(); testFiles.deleteRecursively(); listOf("appearance", "shopping_display", "plan_settings", "reminder_settings", "movie_display", "cycle_security", "app_security").forEach { target.deleteSharedPreferences(prefix + it) } }
     }
+    @Test fun legacyVersion20WithoutNewFieldsRestores() = runBlocking {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefix = "legacy_backup_test_" + UUID.randomUUID()
+        val testFiles = File(target.cacheDir, prefix).apply { check(mkdirs()) }
+        val context = object : ContextWrapper(target) {
+            override fun getFilesDir(): File = testFiles
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = target.getSharedPreferences(prefix + name, mode)
+        }
+        val db = Room.inMemoryDatabaseBuilder(context, PlannerDb::class.java).build()
+        val file = File.createTempFile("planner-legacy", ".planner", context.cacheDir)
+        val password = "test-only-legacy-password".toCharArray()
+        try {
+            val backup = PlannerBackup(context, db)
+            db.recipes().save(Recipe("legacy-r", null, "Recipe", "Salt", "Step", "", "", "", "", sauce = "Sauce", isFavorite = true))
+            db.movies().save(Movie("legacy-m", "Movie", "", "", "", "", 0, "", "", "", isSeries = true))
+            backup.export(Uri.fromFile(file), password, false)
+            val manifest = java.util.zip.ZipInputStream(BackupArchive.input(file.inputStream(), password)).use { zip ->
+                assertEquals("manifest.json", zip.nextEntry.name)
+                org.json.JSONObject(zip.readBytes().toString(Charsets.UTF_8))
+            }
+            assertEquals(22, manifest.getInt("schema"))
+            manifest.put("schema", 20)
+            // 1.2.4 also wrote schema 20, but included these fields; preserve them.
+            file.writeBytes(BackupCrypto.encrypt(manifest.toString().toByteArray(Charsets.UTF_8), password))
+            backup.restore(Uri.fromFile(file), password, false, false)
+            assertEquals("Sauce", db.recipes().recipes().first().single().sauce)
+            assertTrue(db.recipes().recipes().first().single().isFavorite)
+            assertTrue(db.movies().movies().first().single().isSeries)
+            val data = manifest.getJSONObject("data")
+            val recipe = data.getJSONArray("recipes").getJSONObject(0)
+            val movie = data.getJSONArray("movies").getJSONObject(0)
+            recipe.remove("sauce"); recipe.remove("isFavorite"); movie.remove("isSeries")
+            file.writeBytes(BackupCrypto.encrypt(manifest.toString().toByteArray(Charsets.UTF_8), password))
+            backup.restore(Uri.fromFile(file), password, false, false)
+            val restored = db.recipes().recipes().first().single()
+            assertEquals("", restored.sauce)
+            assertFalse(restored.isFavorite)
+            assertFalse(db.movies().movies().first().single().isSeries)
+        } finally {
+            password.fill('\u0000'); file.delete(); db.close(); testFiles.deleteRecursively()
+            listOf("appearance", "shopping_display", "plan_settings", "reminder_settings", "movie_display", "cycle_security", "app_security").forEach { target.deleteSharedPreferences(prefix + it) }
+        }
+        Unit
+    }
+
 }

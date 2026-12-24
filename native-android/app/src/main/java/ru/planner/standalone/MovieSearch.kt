@@ -36,9 +36,24 @@ object MovieSearch {
         }
     }
 
+    internal fun previewFile(context: Context, name: String): File? =
+        name.takeIf { it.matches(Regex("wikidata-[a-f0-9-]{36}")) }?.let { File(File(context.cacheDir, "movie_search_previews"), it) }
+
+    internal fun retainPreview(context: Context, name: String): String {
+        if (name.isBlank()) return ""
+        val source = previewFile(context, name)?.takeIf { it.isFile } ?: return ""
+        val target = File(File(context.filesDir, "movie_posters").apply { mkdirs() }, UUID.randomUUID().toString())
+        try {
+            source.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output); output.fd.sync() } }
+            return target.name
+        } catch (e: Exception) { target.delete(); throw e }
+    }
+
     fun search(context: Context, rawQuery: String): List<MovieSearchResult> {
         val query = rawQuery.trim().take(100)
         if (query.length < 2) return emptyList()
+        // Search thumbnails are disposable. Never delete posters from the user collection.
+        File(context.cacheDir, "movie_search_previews").listFiles()?.forEach { file -> if (file.isFile) file.delete() }
         val encoded = URLEncoder.encode(query, "UTF-8")
         val search = getJson("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=$encoded&language=ru&uselang=ru&type=item&limit=12&format=json")
         val hits = search.optJSONArray("search") ?: return emptyList()
@@ -87,10 +102,10 @@ object MovieSearch {
         connection.readTimeout = 15000
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", USER_AGENT)
+        val file = File(File(context.cacheDir, "movie_search_previews").apply { mkdirs() }, "wikidata-${UUID.randomUUID()}")
         return try {
             check(connection.responseCode in 200..299)
             require(connection.contentType.orEmpty().startsWith("image/"))
-            val file = File(File(context.filesDir, "movie_posters").apply { mkdirs() }, "wikidata-${UUID.randomUUID()}")
             connection.inputStream.use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(8192)
@@ -109,6 +124,7 @@ object MovieSearch {
             require(bounds.outWidth > 0 && bounds.outHeight > 0)
             file.name
         } catch (e: Exception) {
+            file.delete()
             throw e
         } finally {
             connection.disconnect()

@@ -124,14 +124,22 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 if (!searchBusy && searchResults.isEmpty()) Text("Введите название и нажмите «Искать».")
                 LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(searchResults, key = { it.id }) { result ->
-                        Row(Modifier.fillMaxWidth().clickable {
-                            id = UUID.randomUUID().toString()
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !searchBusy) {
+                            searchBusy = true
+                            scope.launch {
+                                try {
+                                    val retained = withContext(Dispatchers.IO) { MovieSearch.retainPreview(context, result.poster) }
+                                    id = UUID.randomUUID().toString()
                             title = result.title; year = result.year; genre = ""; description = result.description
                             status = statuses.first(); rating = 0; comment = ""; source = result.source
-                            watchedAt = ""; poster = result.poster; isSeries = result.isSeries
-                            detailId="";editing = true; searchOpen = false
+                            watchedAt = ""; poster = retained; isSeries = result.isSeries
+                                    detailId="";editing = true; searchOpen = false; error = ""
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { error = "Не удалось сохранить постер" }
+                                finally { searchBusy = false }
+                            }
                         }.padding(vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (result.poster.isNotBlank()) MoviePoster(result.poster, Modifier.width(58.dp).aspectRatio(2f / 3f))
+                            if (result.poster.isNotBlank()) MoviePoster(result.poster, Modifier.width(58.dp).aspectRatio(2f / 3f), preview = true)
                             else Surface(Modifier.width(58.dp).aspectRatio(2f / 3f), color = MaterialTheme.colorScheme.surfaceVariant) { Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text("Нет постера", style = MaterialTheme.typography.labelSmall) } }
                             Column {
                                 Text(result.title, style = MaterialTheme.typography.titleSmall)
@@ -298,12 +306,15 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
 }
 
 @Composable
-private fun MoviePoster(name: String, modifier: Modifier = Modifier.fillMaxWidth().height(180.dp)) {
+private fun MoviePoster(name: String, modifier: Modifier = Modifier.fillMaxWidth().height(180.dp), preview: Boolean = false) {
     val context = LocalContext.current
     var bitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(name) {
         bitmap = withContext(Dispatchers.IO) {
-            if (name.isBlank()) null else BitmapFactory.decodeFile(File(File(context.filesDir, "movie_posters"), name).path, BitmapFactory.Options().apply { inSampleSize = 2 })
+            if (!name.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) null else {
+                val file = if (preview) MovieSearch.previewFile(context, name) else File(File(context.filesDir, "movie_posters"), name)
+                file?.let { decodeRecipeThumbnail(it, if (preview) 240 else 900) }
+            }
         }
     }
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
