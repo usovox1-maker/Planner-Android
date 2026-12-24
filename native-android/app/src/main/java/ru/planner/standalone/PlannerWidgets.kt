@@ -53,6 +53,7 @@ internal object PlannerWidgets {
                 val views = RemoteViews(context.packageName, R.layout.planner_date_widget)
                 views.setImageViewBitmap(R.id.date_progress_image, image)
                 views.setContentDescription(R.id.date_progress_image, "${date.weekday}, ${date.day} ${date.month}, выполнено ${date.progress}")
+                views.setOnClickPendingIntent(R.id.date_progress_root, open)
                 views.setOnClickPendingIntent(R.id.date_progress_image, open)
                 manager.updateAppWidget(id, views)
             }

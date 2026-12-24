@@ -1,6 +1,20 @@
-<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/date_progress_image"
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/date_progress_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:scaleType="fitCenter"
-    android:src="@drawable/planner_date_widget_placeholder"
-    android:contentDescription="Планировщик — дата и дела"/>
+    android:orientation="vertical" android:gravity="center">
+    <ImageView
+        android:id="@+id/date_progress_image"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:scaleType="fitCenter"
+        android:src="@drawable/planner_date_widget_placeholder"
+        android:contentDescription="Планировщик — дата и дела" tools:ignore="HardcodedText"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="3dp" android:gravity="center"
+        android:includeFontPadding="false" android:maxLines="1"
+        android:ellipsize="end" android:text="Планировщик"
+        android:textSize="11sp" android:textColor="#FFFFFF" android:textStyle="bold"
+        android:shadowColor="#99000000" android:shadowRadius="1.5" android:shadowDy="1"
+        tools:ignore="HardcodedText"/>
+</LinearLayout>

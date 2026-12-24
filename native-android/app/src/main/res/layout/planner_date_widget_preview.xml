@@ -2,7 +2,9 @@
 <!-- Sample for the widget picker only. The real widget renders actual date and task counts. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="80dp" android:layout_height="80dp"
+    android:layout_width="100dp" android:layout_height="100dp"
+    android:orientation="vertical" android:gravity="center">
+    <LinearLayout android:layout_width="80dp" android:layout_height="80dp"
     android:orientation="vertical" android:gravity="center"
     android:background="@drawable/planner_date_preview_background"
     android:padding="3dp"
@@ -23,4 +25,11 @@
         android:gravity="center" android:includeFontPadding="false"
         android:maxLines="1" android:text="✓ 2 из 5" android:textSize="12sp"
         android:textColor="#FFFFFF" android:textStyle="bold" tools:ignore="HardcodedText"/>
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:gravity="center" android:includeFontPadding="false"
+        android:maxLines="1" android:text="Планировщик" android:textSize="11sp"
+        android:textColor="#FFFFFF" android:textStyle="bold"
+        android:shadowColor="#99000000" android:shadowRadius="1.5" android:shadowDy="1"
+        tools:ignore="HardcodedText"/>
 </LinearLayout>
