@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <application android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Планировщик 2" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:icon="@mipmap/planner_launcher_v2" android:roundIcon="@mipmap/planner_launcher_v2">
+    <application android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Планировщик 2" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:icon="@drawable/ic_planner">
         <activity android:name="ru.planner.standalone.MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>

@@ -116,7 +116,7 @@ internal data class DateProgressLabel(val weekday: String, val day: String, val 
     }
 }
 
-private fun dateProgressBitmap(label: DateProgressLabel): android.graphics.Bitmap {
+internal fun dateProgressBitmap(label: DateProgressLabel): android.graphics.Bitmap {
     val bitmap = android.graphics.Bitmap.createBitmap(432, 432, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bitmap)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
