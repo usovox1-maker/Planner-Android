@@ -52,7 +52,7 @@ internal object PlannerWidgets {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val views = RemoteViews(context.packageName, R.layout.planner_date_widget)
                 views.setImageViewBitmap(R.id.date_progress_image, image)
-                views.setContentDescription(R.id.date_progress_image, "${date.weekday}, ${date.day} ${date.month}, выполнено ${date.progress}")
+                views.setContentDescription(R.id.date_progress_image, "${date.weekday}, ${date.day}, выполнено ${date.progress}")
                 views.setOnClickPendingIntent(R.id.date_progress_root, open)
                 views.setOnClickPendingIntent(R.id.date_progress_image, open)
                 manager.updateAppWidget(id, views)
@@ -102,7 +102,7 @@ internal object PlannerWidgets {
     }
 }
 
-internal data class DateProgressLabel(val weekday: String, val day: String, val month: String, val progress: String) {
+internal data class DateProgressLabel(val weekday: String, val day: String, val progress: String) {
     companion object {
         fun from(date: LocalDate, completed: Int, total: Int): DateProgressLabel {
             require(total >= 0 && completed in 0..total)
@@ -110,7 +110,6 @@ internal data class DateProgressLabel(val weekday: String, val day: String, val 
             return DateProgressLabel(
                 date.format(DateTimeFormatter.ofPattern("EEEE", ru)).uppercase(ru),
                 date.dayOfMonth.toString(),
-                date.format(DateTimeFormatter.ofPattern("d MMMM", ru)).substringAfter(' '),
                 "$completed из $total"
             )
         }
@@ -121,21 +120,36 @@ internal fun dateProgressBitmap(label: DateProgressLabel): android.graphics.Bitm
     val bitmap = android.graphics.Bitmap.createBitmap(432, 432, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bitmap)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    paint.color = android.graphics.Color.parseColor("#005B4E")
-    canvas.drawRoundRect(4f, 4f, 428f, 428f, 105f, 105f, paint)
+    val teal = android.graphics.Color.parseColor("#005B4E")
+    val cream = android.graphics.Color.parseColor("#F5F2E9")
+    val outline = android.graphics.Path().apply {
+        addRoundRect(android.graphics.RectF(4f, 4f, 428f, 428f), 96f, 96f, android.graphics.Path.Direction.CW)
+    }
+    // One large calendar tile: dark header, high-contrast day and progress on cream.
+    paint.color = cream
+    canvas.drawPath(outline, paint)
+    canvas.save()
+    canvas.clipPath(outline)
+    paint.color = teal
+    canvas.drawRect(4f, 4f, 428f, 119f, paint)
+    canvas.restore()
+    paint.style = android.graphics.Paint.Style.STROKE
+    paint.strokeWidth = 6f
+    canvas.drawPath(outline, paint)
+    paint.style = android.graphics.Paint.Style.FILL
     paint.textAlign = android.graphics.Paint.Align.CENTER
-    fun line(value: String, size: Float, baseline: Float, color: String, bold: Boolean) {
-        paint.typeface = android.graphics.Typeface.create("sans-serif", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-        paint.color = android.graphics.Color.parseColor(color)
+    fun line(value: String, size: Float, baseline: Float, color: Int, bold: Boolean) {
+        paint.typeface = if (bold) android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            else android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        paint.color = color
         paint.textSize = size
         val width = paint.measureText(value)
-        if (width > 360f) paint.textSize = size * 360f / width
+        if (width > 376f) paint.textSize = size * 376f / width
         canvas.drawText(value, 216f, baseline, paint)
     }
-    line(label.weekday, 42f, 80f, "#BDE4D7", true)
-    line(label.day, 166f, 240f, "#FFFFFF", true)
-    line(label.month, 49f, 300f, "#E2F3ED", false)
-    line("✓ " + label.progress, 59f, 391f, "#FFFFFF", true)
+    line(label.weekday, 49f, 82f, android.graphics.Color.WHITE, true)
+    line(label.day, 190f, 285f, teal, true)
+    line(label.progress, 68f, 375f, teal, false)
     return bitmap
 }
 
