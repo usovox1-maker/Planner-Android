@@ -23,7 +23,7 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
     private fun mediaName(name: String): Boolean = name.matches(Regex("[a-zA-Z0-9_-]{1,100}"))
     suspend fun export(uri: Uri, password: CharArray, privateAuthorized: Boolean) {
         BackupPreferences.applyPending(context, room)
-        val root = JSONObject().put("schema", 20)
+        val root = JSONObject().put("schema", 22)
         val data = JSONObject()
         val photos = linkedSetOf<MediaCleanup.Photo>()
         room.withTransaction {
@@ -176,7 +176,8 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
     }
     private suspend fun restoreSnapshot(snapshot: Snapshot, merge: Boolean, privateAuthorized: Boolean) {
         val root = snapshot.root
-        require(root.getInt("schema") in 15..20)
+        val version = root.getInt("schema")
+        require(version in 15..22)
         val preferences = root.optJSONObject("preferences")
         if (preferences != null) BackupPreferences.validate(preferences)
         val objects = root.getJSONObject("data")
@@ -217,8 +218,13 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                         }
                         if (table == "shopping_lists" && root.getInt("schema") < 19) row.put("day", "")
                         if (table == "shopping_items" && root.getInt("schema") < 20) row.put("recipeSources", "[]")
-                        // The series flag was added after older logical snapshots.
-                        if (table == "movies" && !row.has("isSeries")) row.put("isSeries", 0)
+                        // Versions up to 20 were also used by builds that already had these fields.
+                        // Preserve existing values, supplying defaults only for genuinely older rows.
+                        if (table == "recipes" && version <= 20) {
+                            if (!row.has("sauce")) row.put("sauce", "")
+                            if (!row.has("isFavorite")) row.put("isFavorite", 0)
+                        }
+                        if (table == "movies" && version <= 21 && !row.has("isSeries")) row.put("isSeries", 0)
                         require(row.keys().asSequence().toSet() == schema.keys)
                         val values = ContentValues()
                         for ((column, type) in schema) {

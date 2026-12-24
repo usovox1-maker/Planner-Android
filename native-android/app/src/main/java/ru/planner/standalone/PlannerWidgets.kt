@@ -41,6 +41,7 @@ internal object PlannerWidgets {
         if (ids.isEmpty()) return
         val db = PlannerDb.get(context)
         val today = LocalDate.now()
+        val privateDetails = AppSecurity(context.applicationContext).configured
         if (kind == "date-progress") {
             val tasks = db.tasks().observe(today.toString()).first()
             val date = DateProgressLabel.from(today, tasks.count { it.completed }, tasks.size)
@@ -63,12 +64,12 @@ internal object PlannerWidgets {
             "today" -> {
                 title = "Сегодня · " + today.format(DateTimeFormatter.ofPattern("dd.MM"))
                 val tasks = db.tasks().observe(today.toString()).first()
-                body = if (tasks.isEmpty()) "Нет задач" else tasks.take(8).joinToString("\n") { (if (it.completed) "✓ " else "○ ") + it.title }
+                body = widgetListBody(privateDetails, "Нет задач", tasks.map { (if (it.completed) "✓ " else "○ ") + it.title })
             }
             "calendar" -> {
                 val month = YearMonth.from(today)
                 title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")))
-                val taskDays = db.tasks().observeRange(month.atDay(1).toString(), month.atEndOfMonth().toString()).first().map { it.day }.toSet()
+                val taskDays = if (privateDetails) emptySet() else db.tasks().observeRange(month.atDay(1).toString(), month.atEndOfMonth().toString()).first().map { it.day }.toSet()
                 body = buildString {
                     append("Пн Вт Ср Чт Пт Сб Вс\n")
                     val offset = month.atDay(1).dayOfWeek.value - 1
@@ -83,7 +84,7 @@ internal object PlannerWidgets {
             "shopping" -> {
                 title = "Покупки"
                 val items = db.shopping().allItems().first().filterNot { it.bought }
-                body = if (items.isEmpty()) "Нет покупок" else items.take(8).joinToString("\n") { "○ " + listOf(it.title, it.quantity, it.unit).filter { part -> part.isNotBlank() }.joinToString(" ") }
+                body = widgetListBody(privateDetails, "Нет покупок", items.map { "○ " + listOf(it.title, it.quantity, it.unit).filter { part -> part.isNotBlank() }.joinToString(" ") })
             }
             else -> { title = "Быстрое добавление"; body = "Новая задача" }
         }
@@ -136,3 +137,6 @@ private fun dateProgressBitmap(label: DateProgressLabel): android.graphics.Bitma
     line("✓ " + label.progress, 59f, 391f, "#FFFFFF", true)
     return bitmap
 }
+
+internal fun widgetListBody(hideDetails: Boolean, empty: String, entries: List<String>): String =
+    if (hideDetails) "Откройте приложение" else if (entries.isEmpty()) empty else entries.take(8).joinToString("\n")

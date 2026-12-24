@@ -16,14 +16,16 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = deliveryMutex.withLock {
         val context = applicationContext
         val today = LocalDate.now()
         val now = LocalTime.now()
         val db = PlannerDb.get(context)
-        return try {
+        try {
             BackupPreferences.applyPending(context, db)
             MediaCleanup.purge(context, null, null, TrashRetention.cutoff(System.currentTimeMillis()))
             db.tasks().catchUp(today.toString())
@@ -54,8 +56,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 enableVibration(popupsEnabled)
             }
             manager.createNotificationChannel(channel)
-            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return Result.success()
-            if (!manager.areNotificationsEnabled()) return Result.success()
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return@withLock Result.success()
+            if (!manager.areNotificationsEnabled()) return@withLock Result.success()
             val prefs = context.getSharedPreferences("reminder_delivery", Context.MODE_PRIVATE)
             val delivered = if (prefs.getString("day", "") == today.toString()) prefs.getStringSet("ids", emptySet()).orEmpty().toMutableSet() else mutableSetOf()
             fun send(id: String, title: String, body: String) {
@@ -68,9 +70,15 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 delivered.add(id)
                 prefs.edit().putString("day", today.toString()).putStringSet("ids", delivered.toSet()).commit()
             }
+            // Convert deliveries recorded by 1.2.4 before evaluating a new schedule.
+            var migrated = false
+            for ((task, at) in schedule) {
+                if (delivered.remove("task:${task.id}")) { delivered.add(taskReminderKey(task, at)); migrated = true }
+            }
+            if (migrated) prefs.edit().putString("day", today.toString()).putStringSet("ids", delivered.toSet()).commit()
             if (tasksEnabled) for ((task, at) in schedule) {
                 // Deliver each due alert once on its intended calendar day.
-                if (at.toLocalDate()==today && !nowDate.isBefore(at)) send("task:" + task.id, "Напоминание о задаче", task.title)
+                if (at.toLocalDate()==today && !nowDate.isBefore(at)) send(taskReminderKey(task, at), "Напоминание о задаче", task.title)
             }
             if (birthdaysEnabled && !now.isBefore(birthdayTime)) for (person in db.birthdays().all()) {
                 val next = BirthdayDates.next(person, today)
@@ -82,6 +90,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         catch (e: Exception) { Result.retry() }
     }
     companion object {
+        private val deliveryMutex = Mutex()
         fun refresh(context: Context) {
             WorkManager.getInstance(context).enqueueUniqueWork("planner-reminder-refresh", ExistingWorkPolicy.APPEND_OR_REPLACE, OneTimeWorkRequestBuilder<ReminderWorker>().build())
         }
@@ -91,3 +100,5 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 }
+
+internal fun taskReminderKey(task: Task, at: LocalDateTime): String = "task:${task.id}:$at"

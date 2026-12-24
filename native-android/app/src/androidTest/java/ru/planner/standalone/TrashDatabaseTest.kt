@@ -54,4 +54,19 @@ class TrashDatabaseTest {
         assertTrue(db.tasks().observe(day).first().isEmpty())
         assertTrue(db.trash().entries().first().isEmpty())
     }
+    @Test fun catchUpFillsGapsWithoutRevivingPurgedOrEditedOccurrences() = runBlocking {
+        val dao = db.tasks()
+        val day = "2026-12-01"
+        dao.createRecurring(Task("gap", "Recurring", day), "daily", end = "2026-12-04")
+        dao.materialize("2026-12-04", "2026-12-04")
+        val first = dao.findTask("gap:$day")!!
+        dao.update(first.copy(title = "Edited"))
+        db.trash().trashTask("gap:2026-12-04", System.currentTimeMillis())
+        db.trash().purge("tasks", "gap:2026-12-04", Long.MAX_VALUE)
+        dao.catchUp("2026-12-10")
+        dao.catchUp("2026-12-10")
+        assertEquals(setOf("gap:2026-12-01", "gap:2026-12-02", "gap:2026-12-03"), dao.allTasks().first().map { it.id }.toSet())
+        assertEquals("Edited", dao.findTask("gap:$day")?.title)
+    }
+
 }
