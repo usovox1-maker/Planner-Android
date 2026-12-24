@@ -662,9 +662,9 @@ private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()
     val displaySteps=remember(recipe.steps){displayRecipeSteps(recipe.steps)}
     val photoIds=remember(recipe.stepPhotos){runCatching{org.json.JSONObject(recipe.stepPhotos)}.getOrDefault(org.json.JSONObject())}
     val context = LocalContext.current
-    val sauceCredit by produceState<org.json.JSONObject?>(null, recipe.id, recipe.photo) {
-        value = null
-        value = withContext(Dispatchers.IO) { bundledSauceCredit(context, recipe.id, recipe.photo) }
+    var sauceCredit by remember(recipe.id, recipe.photo) { mutableStateOf<org.json.JSONObject?>(null) }
+    LaunchedEffect(recipe.id, recipe.photo) {
+        sauceCredit = withContext(Dispatchers.IO) { bundledSauceCredit(context, recipe.id, recipe.photo) }
     }
     val credit = sauceCredit
     var photoCreditOpen by rememberSaveable(recipe.id) { mutableStateOf(false) }
