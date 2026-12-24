@@ -1,1 +1,10 @@
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="65dp" android:minHeight="65dp" android:minResizeWidth="65dp" android:minResizeHeight="65dp" android:targetCellWidth="1" android:targetCellHeight="1" android:updatePeriodMillis="1800000" android:initialLayout="@layout/planner_date_widget" android:previewImage="@drawable/ic_planner" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="48dp" android:minHeight="48dp"
+    android:minResizeWidth="48dp" android:minResizeHeight="48dp"
+    android:targetCellWidth="1" android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/planner_date_widget"
+    android:previewLayout="@layout/planner_date_widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"/>

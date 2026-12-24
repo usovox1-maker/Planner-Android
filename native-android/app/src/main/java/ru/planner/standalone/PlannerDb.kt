@@ -39,13 +39,18 @@ interface TaskDao {
             })
         }
     }
+    @Query("SELECT id FROM tasks WHERE seriesId = :seriesId AND originalDay <= :end")
+    suspend fun existingOccurrenceIds(seriesId: String, end: String): List<String>
     @Transaction suspend fun catchUp(today: String) {
         val end = java.time.LocalDate.parse(today)
         for (series in series()) {
             var start = java.time.LocalDate.parse(series.start)
-            while (!start.isAfter(end)) {
-                val last = minOf(start.plusDays(365), end)
-                insertOccurrences(Recurrences.between(series, start, last).map { date ->
+            val limit = if (series.end.isBlank()) end else minOf(end, java.time.LocalDate.parse(series.end))
+            val existing = existingOccurrenceIds(series.id, limit.toString()).toHashSet()
+            while (!start.isAfter(limit)) {
+                val last = minOf(start.plusDays(365), limit)
+                val missing = Recurrences.between(series, start, last).filter { "${series.id}:$it" !in existing }
+                if (missing.isNotEmpty()) insertOccurrences(missing.map { date ->
                     Task(series.id + ":" + date, series.title, date.toString(), false, series.description, series.time, series.priority, series.id, date.toString(), createdAt = series.createdAt, remindMinutes = series.remindMinutes)
                 })
                 start = last.plusDays(1)

@@ -70,7 +70,7 @@ interface RecipeDao {
 }
 
 /** Decode only a small local thumbnail; never download a second copy of the recipe photo. */
-private fun decodeRecipeThumbnail(file: File, maxSize: Int = 320): Bitmap? {
+internal fun decodeRecipeThumbnail(file: File, maxSize: Int = 320): Bitmap? {
     return runCatching {
         if (!file.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -124,10 +124,7 @@ private fun RecipeStepPhoto(photoId: String, modifier:Modifier = Modifier.fillMa
         bitmap = withContext(Dispatchers.IO) {
             val safeId = photoId.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,100}")) } ?: return@withContext null
             val file = File(File(context.filesDir, "recipe_photos"), safeId)
-            if (file.isFile) BitmapFactory.decodeFile(
-                file.path,
-                BitmapFactory.Options().apply { inSampleSize = 2 }
-            ) else null
+            decodeRecipeThumbnail(file, 420)
         }
     }
     bitmap?.let {
@@ -665,21 +662,21 @@ private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()
     val displaySteps=remember(recipe.steps){displayRecipeSteps(recipe.steps)}
     val photoIds=remember(recipe.stepPhotos){runCatching{org.json.JSONObject(recipe.stepPhotos)}.getOrDefault(org.json.JSONObject())}
     val context = LocalContext.current
-    val sauceCredit = remember(recipe.photo) {
-        if (recipe.photo.matches(Regex("chester-sauce-[0-9]{2}"))) runCatching {
-            org.json.JSONObject(context.assets.open("chester/sauce-photos/credits.json").bufferedReader().use { it.readText() }).optJSONObject(recipe.photo)
-        }.getOrNull() else null
+    var sauceCredit by remember(recipe.id, recipe.photo) { mutableStateOf<org.json.JSONObject?>(null) }
+    LaunchedEffect(recipe.id, recipe.photo) {
+        sauceCredit = withContext(Dispatchers.IO) { bundledSauceCredit(context, recipe.id, recipe.photo) }
     }
+    val credit = sauceCredit
     var photoCreditOpen by rememberSaveable(recipe.id) { mutableStateOf(false) }
-    if (photoCreditOpen && sauceCredit != null) AlertDialog(
+    if (photoCreditOpen && credit != null) AlertDialog(
         onDismissRequest = { photoCreditOpen = false },
         title = { Text("О фотографии") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(sauceCredit.optString("label"))
-            Text("Автор: " + sauceCredit.optString("author"))
-            TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sauceCredit.getString("source")))) } }) { Text("Источник фотографии") }
-            TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sauceCredit.getString("license")))) } }) { Text("Лицензия") }
-            Text(sauceCredit.optString("changes"))
+            Text(credit.optString("label"))
+            Text("Автор: " + credit.optString("author"))
+            TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(credit.getString("source")))) } }) { Text("Источник фотографии") }
+            TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(credit.getString("license")))) } }) { Text("Лицензия") }
+            Text(credit.optString("changes"))
         } },
         confirmButton = { TextButton(onClick = { photoCreditOpen = false }) { Text("Закрыть") } }
     )
@@ -736,7 +733,7 @@ private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Box {
                         RecipeThumbnail(recipe,Modifier.fillMaxWidth().aspectRatio(1.65f),large=true,description="Фото рецепта")
-                        if (sauceCredit != null) Surface(
+                        if (credit != null) Surface(
                             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clickable { photoCreditOpen = true },
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shape = RoundedCornerShape(8.dp)
                         ) { Text("Об иллюстрации", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall) }
@@ -768,4 +765,21 @@ private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()
             if(!twoColumns)item { stepsCard() }
         }
     }
+}
+
+/** Match bytes, not the filename, since portable backups rename media on restore. */
+internal fun bundledSauceCredit(context: android.content.Context, recipeId: String, photoId: String): org.json.JSONObject? {
+    if (!recipeId.matches(Regex("chester-sauce-[0-9]{2}")) || !photoId.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) return null
+    return runCatching {
+        val credit = org.json.JSONObject(context.assets.open("chester/sauce-photos/credits.json").bufferedReader().use { it.readText() }).optJSONObject(recipeId) ?: return null
+        val local = File(File(context.filesDir, "recipe_photos"), photoId)
+        if (!local.isFile) return null
+        fun digest(input: java.io.InputStream): ByteArray = input.use {
+            val hash = java.security.MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(8192)
+            while (true) { val count = it.read(buffer); if (count < 0) break; hash.update(buffer, 0, count) }
+            hash.digest()
+        }
+        if (digest(local.inputStream()).contentEquals(digest(context.assets.open("chester/sauce-photos/$recipeId.png")))) credit else null
+    }.getOrNull()
 }

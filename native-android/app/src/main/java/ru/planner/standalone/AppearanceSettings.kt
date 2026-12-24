@@ -46,9 +46,27 @@ class AppearanceSettings(context: Context) {
 
 @Composable
 fun AppearanceScreen(settings: AppearanceSettings, back: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = back) { Text("Назад") }
         Text("Оформление", style = MaterialTheme.typography.headlineLarge)
+        Text("Главный экран", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(
+            onClick = {
+                val manager = android.appwidget.AppWidgetManager.getInstance(context)
+                val provider = android.content.ComponentName(context, DateProgressWidget::class.java)
+                val requested = manager.isRequestPinAppWidgetSupported &&
+                    runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
+                if (!requested) {
+                    android.widget.Toast.makeText(context,
+                        "Удерживайте свободное место на главном экране → Виджеты → Планировщик — дата и дела",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Добавить значок с датой и делами") }
+        Text("Бирюзовый значок-виджет показывает текущую дату и выполнение задач. После добавления можно убрать обычный ярлык с главного экрана.", style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
         Text("Тема", style = MaterialTheme.typography.titleMedium)
         listOf("light" to "Светлая", "dark" to "Тёмная").forEach { (value, label) ->
             Row(Modifier.fillMaxWidth().selectable(selected = settings.theme == value, role = Role.RadioButton, onClick = { settings.chooseTheme(value) }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(settings.theme == value, null, modifier = Modifier.padding(12.dp)); Text(label) }

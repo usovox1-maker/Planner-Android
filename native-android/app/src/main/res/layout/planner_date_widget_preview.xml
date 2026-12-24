@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sample for the widget picker only. The real widget renders actual date and task counts. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="100dp" android:layout_height="100dp"
+    android:orientation="vertical" android:gravity="center">
+    <LinearLayout android:layout_width="80dp" android:layout_height="80dp"
+    android:orientation="vertical" android:gravity="center"
+    android:background="@drawable/planner_date_preview_background"
+    android:padding="3dp"
+    android:contentDescription="Пример виджета: четверг, 24 декабря, выполнено 2 из 5">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:includeFontPadding="false"
+        android:maxLines="1" android:text="ЧЕТВЕРГ" android:textSize="9sp"
+        android:textColor="#BDE4D7" android:textStyle="bold" tools:ignore="HardcodedText"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:includeFontPadding="false"
+        android:maxLines="1" android:text="24" android:textSize="32sp"
+        android:textColor="#FFFFFF" android:textStyle="bold" tools:ignore="HardcodedText"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:includeFontPadding="false"
+        android:maxLines="1" android:text="декабря" android:textSize="10sp"
+        android:textColor="#E2F3ED" tools:ignore="HardcodedText"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:includeFontPadding="false"
+        android:maxLines="1" android:text="✓ 2 из 5" android:textSize="12sp"
+        android:textColor="#FFFFFF" android:textStyle="bold" tools:ignore="HardcodedText"/>
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:gravity="center" android:includeFontPadding="false"
+        android:maxLines="1" android:text="Планировщик" android:textSize="11sp"
+        android:textColor="#FFFFFF" android:textStyle="bold"
+        android:shadowColor="#99000000" android:shadowRadius="1.5" android:shadowDy="1"
+        tools:ignore="HardcodedText"/>
+</LinearLayout>
