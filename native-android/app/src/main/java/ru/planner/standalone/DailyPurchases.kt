@@ -20,8 +20,6 @@ internal fun PurchaseQuickEntry(key:String, add:suspend (List<Ingredient>)->Unit
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var name by rememberSaveable(key){mutableStateOf("")}
-    var quantity by rememberSaveable(key){mutableStateOf("1")}
-    var unit by rememberSaveable(key){mutableStateOf("шт.")}
     var voiceText by rememberSaveable(key){mutableStateOf("")}
     var voiceOpen by rememberSaveable(key){mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
@@ -32,7 +30,7 @@ internal fun PurchaseQuickEntry(key:String, add:suspend (List<Ingredient>)->Unit
         scope.launch {
             try {
                 add(items)
-                if(voice){voiceOpen=false;voiceText=""} else {name="";quantity="1";unit="шт."}
+                if(voice){voiceOpen=false;voiceText=""} else {name=""}
                 ReminderWorker.refresh(context)
             } catch(e:CancellationException){throw e}
             catch(e:Exception){error="Не удалось добавить покупку."}
@@ -43,14 +41,14 @@ internal fun PurchaseQuickEntry(key:String, add:suspend (List<Ingredient>)->Unit
         Text("Добавить продукты",style=MaterialTheme.typography.titleMedium)
         OutlinedTextField(name,{name=it},enabled=!busy,singleLine=true,
             label={Text("Что купить?")},modifier=Modifier.fillMaxWidth(),
-            trailingIcon={Box(Modifier.testTag("shopping-product-mic")){VoiceInput{voiceText=it;voiceOpen=true}}})
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-            TextButton(modifier=Modifier.width(36.dp),onClick={quantity=((quantity.toIntOrNull()?:1)-1).coerceAtLeast(1).toString()},contentPadding=PaddingValues(0.dp)){Text("−")}
-            OutlinedTextField(quantity,{quantity=it},label={Text("Кол-во")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
-            TextButton(modifier=Modifier.width(36.dp),onClick={quantity=((quantity.toIntOrNull()?:0)+1).toString()},contentPadding=PaddingValues(0.dp)){Text("+")}
-            OutlinedTextField(unit,{unit=it},label={Text("Ед.")},singleLine=true,modifier=Modifier.weight(1f),enabled=!busy)
-            Button(modifier=Modifier.testTag("purchase-inline-add"),onClick={submit(listOf(Ingredient(name.trim(),quantity.trim(),unit.trim())))},enabled=!busy&&name.isNotBlank(),contentPadding=PaddingValues(horizontal=12.dp)){Text("+")}
-        }
+            trailingIcon={
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.testTag("shopping-product-mic")){VoiceInput{voiceText=it;voiceOpen=true}}
+                    IconButton(modifier=Modifier.testTag("purchase-inline-add"),onClick={submit(listOf(Ingredient(name.trim(),"1","шт.")))},enabled=!busy&&name.isNotBlank()){
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_add),contentDescription="Добавить покупку")
+                    }
+                }
+            })
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
     }
     if(voiceOpen)AlertDialog(onDismissRequest={if(!busy)voiceOpen=false},title={Text("Проверить покупки")},

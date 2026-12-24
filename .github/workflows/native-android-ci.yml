@@ -1,7 +1,7 @@
 name: Planner Android CI and release
 on:
   push:
-    branches: ['main', 'release/android-1.2.3-approved']
+    branches: ['main', 'release/android-1.2.4-approved']
     paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
   pull_request:
     branches: ['main']
@@ -57,6 +57,13 @@ jobs:
                   actual = {n for n in archive.namelist() if n.startswith("assets/chester/photos/") and n.endswith(".jpg")}
                   assert actual == expected, (apk, sorted(expected - actual), sorted(actual - expected))
                   print(apk + ": verified all 577 Chester photos")
+                  credits = json.loads(archive.read("assets/chester/sauce-photos/credits.json"))
+                  sauce_ids = {recipe["id"] for recipe in catalog["sauces"]}
+                  assert len(sauce_ids) == 20 and set(credits) == sauce_ids
+                  for recipe_id, credit in credits.items():
+                      assert archive.read("assets/chester/sauce-photos/" + recipe_id + ".png").startswith(b"\x89PNG\r\n\x1a\n")
+                      assert credit["author"] and credit["source"] and credit["license"]
+                  print(apk + ": verified all 20 sauce photos and credits")
           PY
       - name: Verify all 130 bundled movies and posters in both APKs
         run: |
@@ -131,7 +138,7 @@ jobs:
 
 
   signing-preflight:
-    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.3-approved' && github.event.before == 'ed52d3f2ebd4cbf4838fa167326cb45773ac1858' && github.event.head_commit.message == 'Release Planner Android 1.2.3 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
+    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.4-approved' && github.event.before == '614b90754c894cc5a5e691a31fe04d03d8399584' && github.event.head_commit.message == 'Release Planner Android 1.2.4 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -164,7 +171,7 @@ jobs:
 
 
   sign-apk:
-    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.3-approved' && github.event.before == 'ed52d3f2ebd4cbf4838fa167326cb45773ac1858' && github.event.head_commit.message == 'Release Planner Android 1.2.3 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
+    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.4-approved' && github.event.before == '614b90754c894cc5a5e691a31fe04d03d8399584' && github.event.head_commit.message == 'Release Planner Android 1.2.4 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     needs: [build, device-tests, signing-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -270,7 +277,7 @@ jobs:
           path: upgrade-evidence/
 
   publish:
-    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.3-approved' && github.event.before == 'ed52d3f2ebd4cbf4838fa167326cb45773ac1858' && github.event.head_commit.message == 'Release Planner Android 1.2.3 - owner approved'))
+    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.4-approved' && github.event.before == '614b90754c894cc5a5e691a31fe04d03d8399584' && github.event.head_commit.message == 'Release Planner Android 1.2.4 - owner approved'))
     needs: [sign-apk, upgrade-test]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -299,11 +306,11 @@ jobs:
           test -n "$code" && test -n "$version"
           tag="android-v1-$code"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$GITHUB_REF" = "refs/heads/release/android-1.2.3-approved"
-            test "$code" = 19 && test "$version" = "1.2.3" || exit 1
-            test "$(git rev-parse HEAD^)" = "ed52d3f2ebd4cbf4838fa167326cb45773ac1858"
-            test "$(git log -1 --format=%s)" = "Release Planner Android 1.2.3 - owner approved"
-            RELEASE_NOTES="Техническое обновление 1.2.3. Дополнительные проверки недельного плана, переноса задач, защиты PIN, настроек уведомлений и резервного копирования фильмов с постерами. Сохранены 130 фильмов, 123 блюда Chester, 20 соусов и 577 фотографий. Внешний вид и функции не изменены. APK подписан исходным ключом; обновление с 1.2.2 проверено на эмуляторе."
+            test "$GITHUB_REF" = "refs/heads/release/android-1.2.4-approved"
+            test "$code" = 20 && test "$version" = "1.2.4" || exit 1
+            test "$(git rev-parse HEAD^)" = "614b90754c894cc5a5e691a31fe04d03d8399584"
+            test "$(git log -1 --format=%s)" = "Release Planner Android 1.2.4 - owner approved"
+            RELEASE_NOTES="Обновление 1.2.4: компактные покупки и кнопки фильмов, упрощённые карточки рецептов, 20 фотографий-иллюстраций соусов с указанием авторов, новый значок и виджет даты и прогресса. Сохранены 130 фильмов, 123 блюда Chester, 20 соусов и 577 исходных фотографий. Обновление с 1.2.3 проверено на эмуляторе."
           fi
           if [[ -z "${RELEASE_NOTES//[[:space:]]/}" ]]; then echo "::error::Owner-approved release notes are required"; exit 1; fi
           grep -Fq "PASS: $((code - 1)) -> $code;" upgrade-evidence/result.txt
@@ -313,7 +320,7 @@ jobs:
           fi
           git fetch origin main
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git rev-parse origin/main)" = "ed52d3f2ebd4cbf4838fa167326cb45773ac1858"
+            test "$(git rev-parse origin/main)" = "614b90754c894cc5a5e691a31fe04d03d8399584"
           else
             test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
           fi

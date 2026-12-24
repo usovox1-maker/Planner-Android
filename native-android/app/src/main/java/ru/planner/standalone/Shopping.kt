@@ -16,6 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -152,6 +154,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     var selected by rememberSaveable { mutableStateOf("") }
     var selectedDay by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
     var showLists by rememberSaveable { mutableStateOf(false) }
+    var shoppingMenu by remember { mutableStateOf(false) }
     val current = lists.firstOrNull { it.id == selected } ?: lists.firstOrNull { it.title == "Покупки" && it.day == selectedDay }
     val products by remember(current?.id, selected, selectedDay) { if(selected.isBlank()) dao.itemsForDay(selectedDay) else dao.items(current?.id.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val history by remember(dao) { dao.history() }.collectAsStateWithLifecycle(emptyList())
@@ -303,23 +306,27 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                         android.app.DatePickerDialog(context,{_,y,m,dd->selectedDay=java.time.LocalDate.of(y,m+1,dd).toString();selected="";showLists=false;showHistory=false;showSettings=false;productQuery=""},d.year,d.monthValue-1,d.dayOfMonth).show()
                     }) { Text("Дата") }
                 }
-                Text(if(selected.isNotBlank())current?.let(::listLabel).orEmpty() else cycleDate(java.time.LocalDate.parse(selectedDay)),style=MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    Text(if(selected.isNotBlank())current?.let(::listLabel).orEmpty() else cycleDate(java.time.LocalDate.parse(selectedDay)),style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
+                    Box {
+                        IconButton(onClick={shoppingMenu=true},modifier=Modifier.testTag("shopping-options")){Text("⋮",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics { contentDescription = "Параметры покупок" })}
+                        DropdownMenu(expanded=shoppingMenu,onDismissRequest={shoppingMenu=false}){
+                            DropdownMenuItem(text={Text("История и часто покупаемые")},onClick={shoppingMenu=false;storeMode=false;showHistory=!showHistory;showSettings=false;showLists=false})
+                            DropdownMenuItem(text={Text("Дополнительные списки")},onClick={shoppingMenu=false;storeMode=false;showLists=!showLists;showHistory=false;showSettings=false})
+                            DropdownMenuItem(text={Text("Настроить группы")},onClick={shoppingMenu=false;storeMode=false;showSettings=!showSettings;showHistory=false;showLists=false})
+                        }
+                    }
+                }
                 if(!showSettings && !showHistory && !showLists) PurchaseQuickEntry(key=selected.ifBlank{selectedDay}) { items ->
                     if(selected.isBlank())dao.addDailyProducts(selectedDay,items)
                     else current?.let{dao.addIngredients(it.id,items)} ?: error("Список недоступен")
                 }
             }
             if(!showHistory && !showSettings && !showLists) {
-                Text("Список покупок",style=MaterialTheme.typography.titleMedium)
-                Text("Куплено: ${products.count{it.bought}} из ${products.size}")
-                LinearProgressIndicator(progress={if(products.isEmpty())0f else products.count{it.bought}.toFloat()/products.size},modifier=Modifier.fillMaxWidth())
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Группировка по категориям",Modifier.weight(1f));Switch(grouped,{grouped=it;prefs.edit().putBoolean("grouped",it).apply()})}
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Режим магазина",Modifier.weight(1f));Switch(storeMode,{storeMode=it})}
             }
             if(!storeMode) {
-                OutlinedButton(onClick={showHistory=!showHistory;showSettings=false;showLists=false},modifier=Modifier.fillMaxWidth()){Text("История и часто покупаемые")}
-                OutlinedButton(onClick={showLists=!showLists;showHistory=false;showSettings=false},modifier=Modifier.fillMaxWidth()){Text("Дополнительные списки")}
-                TextButton(onClick={showSettings=!showSettings;showHistory=false;showLists=false}){Text("Настроить группы")}
                 if(showLists)OutlinedButton(onClick={listTitle="";repeatId="";listDate="";listEditId="";addAfterList=false;listDialog=true},modifier=Modifier.fillMaxWidth()){Text("Новый список")}
             }
         } }

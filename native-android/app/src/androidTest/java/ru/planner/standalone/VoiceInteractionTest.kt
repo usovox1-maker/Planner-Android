@@ -137,7 +137,7 @@ class VoiceInteractionTest {
     @Test fun speechClickAndReturnTextAcrossSections() {
         val registry = withSpeechRegistry()
         section(0); compose.onNodeWithTag("quick-add").performClick(); dictate(registry,"планголос"); click("Отмена")
-        section(1); click("Дополнительные списки"); click("Новый список"); dictate(registry,"покупкиголос"); click("Отмена")
+        section(1); compose.onNodeWithTag("shopping-options").performClick(); click("Дополнительные списки"); click("Новый список"); dictate(registry,"покупкиголос"); click("Отмена")
         section(2); dictate(registry,"заметкиголос"); section(4); click("Фильмы"); dictate(registry,"фильмголос")
         section(3); dictate(registry,"рецептголос")
         section(4); click("Дни рождения"); click("Добавить день рождения"); dictate(registry,"деньголос"); click("Отмена")
@@ -153,7 +153,8 @@ class VoiceInteractionTest {
         // Select the unique test list, including when dated purchases exist.
         val controls=if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty())"shopping-controls" else "shopping-products"
         compose.waitUntil(10000) { compose.onAllNodesWithTag(controls).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag(controls).performScrollToNode(hasText("Дополнительные списки"))
+        compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("shopping-options"))
+        compose.onNodeWithTag("shopping-options").performClick()
         click("Дополнительные списки")
         compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("shopping-list-" + id))
         compose.onNodeWithTag("shopping-list-" + id).performClick()

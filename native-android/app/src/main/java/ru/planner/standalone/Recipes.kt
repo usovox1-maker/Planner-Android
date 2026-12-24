@@ -150,10 +150,11 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val seedPrefs = remember(context) { context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE) }
     var catalogueLoading by remember(dao) { mutableStateOf(!seedPrefs.getBoolean("seeded", false)) }
     LaunchedEffect(dao) {
-        if (seedPrefs.getBoolean("seeded", false) && seedPrefs.getBoolean("bundled_photos_v1", false)) return@LaunchedEffect
+        if (seedPrefs.getBoolean("seeded", false) && seedPrefs.getBoolean("bundled_photos_v1", false) && seedPrefs.getBoolean("bundled_sauce_photos_v1", false)) return@LaunchedEffect
         try {
             val catalogText = withContext(Dispatchers.IO) { context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() } }
             val root = org.json.JSONObject(catalogText)
+            val saucePhotos = withContext(Dispatchers.IO) { org.json.JSONObject(context.assets.open("chester/sauce-photos/credits.json").bufferedReader().use { it.readText() }) }
             val all = mutableListOf<Recipe>()
             val groupTitles = linkedSetOf<String>()
             fun readEntries(key: String) {
@@ -170,7 +171,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         steps = item.optString("steps"),
                         servings = item.optString("servings"),
                         duration = item.optString("duration"),
-                        photo = item.optString("photo"),
+                        photo = item.optString("photo").ifBlank { item.getString("id").takeIf { saucePhotos.has(it) }.orEmpty() },
                         source = item.optString("source"),
                         stepPhotos = item.optString("stepPhotos", "{}"),
                         sauce = item.optString("sauce")
@@ -184,12 +185,13 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 val directory = File(context.filesDir, "recipe_photos")
                 check(directory.isDirectory || directory.mkdirs()) { "Не удалось создать папку фотографий" }
                 fun copyPhoto(photoId: String) {
-                    require(photoId.matches(Regex("chester-[0-9]{3}(?:-step-[0-9]{2})?")))
+                    val saucePhoto = photoId.matches(Regex("chester-sauce-[0-9]{2}")) && saucePhotos.has(photoId)
+                    require(saucePhoto || photoId.matches(Regex("chester-[0-9]{3}(?:-step-[0-9]{2})?")))
                     val target = File(directory, photoId)
                     if (target.isFile && target.length() > 0L) return
                     val temporary = File.createTempFile(".chester-", ".part", directory)
                     try {
-                        context.assets.open("chester/photos/$photoId.jpg").use { input ->
+                        context.assets.open(if (saucePhoto) "chester/sauce-photos/$photoId.png" else "chester/photos/$photoId.jpg").use { input ->
                             temporary.outputStream().use { output -> input.copyTo(output) }
                         }
                         check(temporary.length() > 0L)
@@ -214,7 +216,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 all.forEach { entry ->
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val existing = dao.recipeById(entry.id) ?: return@forEach
-                    if (entry.photo.isNotBlank() && (existing.photo.isBlank() || existing.photo == entry.photo)) {
+                    if (entry.photo.isNotBlank() && (existing.photo == entry.photo || (existing.photo.isBlank() && (!saucePhotos.has(entry.id) || existing.title == entry.title)))) {
                         copyPhoto(entry.photo)
                         if (existing.photo.isBlank()) dao.linkBundledPhotoIfMissing(entry.id, entry.photo)
                     }
@@ -235,7 +237,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                     }
                     if (changed) dao.linkBundledStepPhotos(entry.id, linked.toString(), existing.stepPhotos, existing.steps)
                 }
-                seedPrefs.edit().putBoolean("bundled_photos_v1", true).apply()
+                seedPrefs.edit().putBoolean("bundled_photos_v1", true).putBoolean("bundled_sauce_photos_v1", true).apply()
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
@@ -662,6 +664,25 @@ private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()
     val entries=remember(recipe.ingredients){Ingredients.parse(recipe.ingredients)}
     val displaySteps=remember(recipe.steps){displayRecipeSteps(recipe.steps)}
     val photoIds=remember(recipe.stepPhotos){runCatching{org.json.JSONObject(recipe.stepPhotos)}.getOrDefault(org.json.JSONObject())}
+    val context = LocalContext.current
+    val sauceCredit = remember(recipe.photo) {
+        if (recipe.photo.matches(Regex("chester-sauce-[0-9]{2}"))) runCatching {
+            org.json.JSONObject(context.assets.open("chester/sauce-photos/credits.json").bufferedReader().use { it.readText() }).optJSONObject(recipe.photo)
+        }.getOrNull() else null
+    }
+    var photoCreditOpen by rememberSaveable(recipe.id) { mutableStateOf(false) }
+    if (photoCreditOpen && sauceCredit != null) AlertDialog(
+        onDismissRequest = { photoCreditOpen = false },
+        title = { Text("О фотографии") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(sauceCredit.optString("label"))
+            Text("Автор: " + sauceCredit.optString("author"))
+            TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sauceCredit.getString("source")))) } }) { Text("Источник фотографии") }
+            TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sauceCredit.getString("license")))) } }) { Text("Лицензия") }
+            Text(sauceCredit.optString("changes"))
+        } },
+        confirmButton = { TextButton(onClick = { photoCreditOpen = false }) { Text("Закрыть") } }
+    )
     val scroll=rememberLazyListState()
     LaunchedEffect(recipe.id){scroll.scrollToItem(0)}
     val ingredientsCard:@Composable ()->Unit = {
@@ -713,7 +734,13 @@ private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()
             }
             item {
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    RecipeThumbnail(recipe,Modifier.fillMaxWidth().aspectRatio(1.65f),large=true,description="Фото рецепта")
+                    Box {
+                        RecipeThumbnail(recipe,Modifier.fillMaxWidth().aspectRatio(1.65f),large=true,description="Фото рецепта")
+                        if (sauceCredit != null) Surface(
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clickable { photoCreditOpen = true },
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shape = RoundedCornerShape(8.dp)
+                        ) { Text("Об иллюстрации", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall) }
+                    }
                     val metadata=listOf(category.lowercase().replaceFirstChar{it.uppercase()},recipe.duration,recipe.servings).filter{it.isNotBlank()}.joinToString(" · ")
                     if(metadata.isNotBlank())Text(metadata,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(recipe.title,style=MaterialTheme.typography.headlineSmall)
@@ -729,16 +756,16 @@ private fun RecipeDetails(recipe:Recipe,category:String,wide:Boolean,favorite:()
                     Box(Modifier.weight(1f)){stepsCard()}
                 } }
             } else item { ingredientsCard() }
-            if(recipe.sauce.isNotBlank())item {
+            val visibleSauce = recipe.sauce.lines().map { it.trim() }.filterNot { it == "Пропорции и способ приготовления восстановлены для домашней кухни." }.dropLastWhile { it.isBlank() }.joinToString("\n").trim()
+            if(visibleSauce.isNotBlank())item {
                 Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){
                     Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                         Text("Соус, заправка и дополнения",style=MaterialTheme.typography.titleLarge)
-                        Text(recipe.sauce.trim(),style=MaterialTheme.typography.bodyMedium)
+                        Text(visibleSauce,style=MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
             if(!twoColumns)item { stepsCard() }
-            if(recipe.source.isNotBlank())item { Text(recipe.source,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

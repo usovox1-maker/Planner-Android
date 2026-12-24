@@ -80,6 +80,8 @@ class NavigationTest {
         val controls = if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty()) "shopping-controls" else "shopping-products"
         compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("purchase-inline-add"))
         field("Что купить?",name)
+        compose.onNodeWithText("Кол-во").assertDoesNotExist()
+        compose.onNodeWithText("Куплено:",substring=true).assertDoesNotExist()
         compose.onNodeWithTag("purchase-inline-add").performClick()
         val dao=PlannerDb.get(compose.activity).shopping()
         val today=java.time.LocalDate.now().toString()
@@ -172,6 +174,9 @@ class NavigationTest {
         click("Фильмы")
         compose.onNodeWithText("Все фильмы").assertDoesNotExist()
         compose.onNodeWithText("Новый жанр").assertDoesNotExist()
+        compose.onNodeWithTag("movie-import-link").assertIsDisplayed()
+        compose.onNodeWithTag("movie-search-online").assertIsDisplayed()
+        compose.onNodeWithTag("movie-add").assertIsDisplayed()
         click("Галерея")
         click("Список")
         click("Добавить")
@@ -314,6 +319,24 @@ class NavigationTest {
         }
         compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
         compose.onNodeWithTag("recipe-detail").assertExists()
+    }
+
+    @Test fun saucePhotosAreLinkedAndShowCredits() {
+        val context = compose.activity
+        val dao = PlannerDb.get(context).recipes()
+        val prefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
+        click("Рецепты")
+        compose.waitUntil(60000) { prefs.getBoolean("bundled_sauce_photos_v1", false) }
+        val entry = kotlinx.coroutines.runBlocking { dao.recipeById("chester-sauce-01") }!!
+        org.junit.Assert.assertEquals(entry.id, entry.photo)
+        org.junit.Assert.assertTrue(java.io.File(context.filesDir, "recipe_photos/${entry.photo}").isFile)
+        field("Поиск рецептов",entry.title)
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-${entry.id}"))
+        compose.onNode(hasTestTag("recipe-card-${entry.id}") and hasClickAction()).performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithText("Об иллюстрации").fetchSemanticsNodes().isNotEmpty() }
+        click("Об иллюстрации")
+        compose.onNodeWithText("О фотографии").assertExists()
+        click("Закрыть")
     }
 
     @Test fun savedRecipeShowsMainPhotoInListAndEditor() {

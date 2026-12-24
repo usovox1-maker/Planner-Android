@@ -24,13 +24,14 @@ abstract class PlannerWidget(private val kind: String) : AppWidgetProvider() {
         }
     }
 }
+class DateProgressWidget : PlannerWidget("date-progress")
 class TodayWidget : PlannerWidget("today")
 class CalendarWidget : PlannerWidget("calendar")
 class ShoppingWidget : PlannerWidget("shopping")
 class QuickAddWidget : PlannerWidget("quick")
 
 internal object PlannerWidgets {
-    private val providers = listOf(TodayWidget::class.java to "today", CalendarWidget::class.java to "calendar",
+    private val providers = listOf(DateProgressWidget::class.java to "date-progress", TodayWidget::class.java to "today", CalendarWidget::class.java to "calendar",
         ShoppingWidget::class.java to "shopping", QuickAddWidget::class.java to "quick")
     suspend fun refresh(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
@@ -40,6 +41,22 @@ internal object PlannerWidgets {
         if (ids.isEmpty()) return
         val db = PlannerDb.get(context)
         val today = LocalDate.now()
+        if (kind == "date-progress") {
+            val tasks = db.tasks().observe(today.toString()).first()
+            val date = DateProgressLabel.from(today, tasks.count { it.completed }, tasks.size)
+            val image = dateProgressBitmap(date)
+            for (id in ids) {
+                val open = PendingIntent.getActivity(context, id,
+                    Intent(context, MainActivity::class.java).putExtra("planner_widget", "today"),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val views = RemoteViews(context.packageName, R.layout.planner_date_widget)
+                views.setImageViewBitmap(R.id.date_progress_image, image)
+                views.setContentDescription(R.id.date_progress_image, "${date.weekday}, ${date.day} ${date.month}, выполнено ${date.progress}")
+                views.setOnClickPendingIntent(R.id.date_progress_image, open)
+                manager.updateAppWidget(id, views)
+            }
+            return
+        }
         val title: String
         val body: String
         when (kind) {
@@ -81,4 +98,41 @@ internal object PlannerWidgets {
             manager.updateAppWidget(id, views)
         }
     }
+}
+
+internal data class DateProgressLabel(val weekday: String, val day: String, val month: String, val progress: String) {
+    companion object {
+        fun from(date: LocalDate, completed: Int, total: Int): DateProgressLabel {
+            require(total >= 0 && completed in 0..total)
+            val ru = Locale.forLanguageTag("ru")
+            return DateProgressLabel(
+                date.format(DateTimeFormatter.ofPattern("EEEE", ru)).uppercase(ru),
+                date.dayOfMonth.toString(),
+                date.format(DateTimeFormatter.ofPattern("d MMMM", ru)).substringAfter(' '),
+                "$completed из $total"
+            )
+        }
+    }
+}
+
+private fun dateProgressBitmap(label: DateProgressLabel): android.graphics.Bitmap {
+    val bitmap = android.graphics.Bitmap.createBitmap(432, 432, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.parseColor("#005B4E")
+    canvas.drawRoundRect(4f, 4f, 428f, 428f, 105f, 105f, paint)
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    fun line(value: String, size: Float, baseline: Float, color: String, bold: Boolean) {
+        paint.typeface = android.graphics.Typeface.create("sans-serif", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        paint.color = android.graphics.Color.parseColor(color)
+        paint.textSize = size
+        val width = paint.measureText(value)
+        if (width > 360f) paint.textSize = size * 360f / width
+        canvas.drawText(value, 216f, baseline, paint)
+    }
+    line(label.weekday, 42f, 80f, "#BDE4D7", true)
+    line(label.day, 166f, 240f, "#FFFFFF", true)
+    line(label.month, 49f, 300f, "#E2F3ED", false)
+    line("✓ " + label.progress, 59f, 391f, "#FFFFFF", true)
+    return bitmap
 }

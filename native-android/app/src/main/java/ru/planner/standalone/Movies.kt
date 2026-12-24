@@ -221,6 +221,9 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     val listing: @Composable () -> Unit = {
         BoxWithConstraints {
             val columns=if(maxWidth>=800.dp)4 else if(maxWidth>=530.dp)3 else 2
+            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val actionIcons = maxWidth >= 350.dp && fontScale <= 1.2f
+            val actionHeight = if (fontScale > 1.3f) 60.dp else 48.dp
             LazyColumn(state=listingScroll,modifier=Modifier.testTag("movie-list"),contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 item { Text("Фильмы",style=MaterialTheme.typography.headlineLarge) }
                 item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -228,9 +231,19 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 } }
                 item { OutlinedTextField(query,{query=it},label={Text("Поиск фильмов")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput{query=it}},singleLine=true) }
                 item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f).testTag("movie-import-link")){Text("Импорт по ссылке")}
-                    OutlinedButton(enabled=!editing&&!busy,onClick={searchQuery=query;searchOpen=true},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Найти фильм или сериал")}
-                    OutlinedButton(enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Добавить")}
+                    val shape=RoundedCornerShape(10.dp)
+                    val pad=PaddingValues(horizontal=5.dp,vertical=3.dp)
+                    val colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.surfaceVariant,contentColor=MaterialTheme.colorScheme.primary)
+                    val compactStyle=MaterialTheme.typography.labelMedium
+                    Button(shape=shape,colors=colors,enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f).heightIn(min = actionHeight).testTag("movie-import-link"),contentPadding=pad){
+                        if (actionIcons) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_movie_link),null,Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)) }; Text("По ссылке",style=compactStyle,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    Button(shape=shape,colors=colors,enabled=!editing&&!busy,onClick={searchQuery=query;searchOpen=true},modifier=Modifier.weight(1f).heightIn(min = actionHeight).testTag("movie-search-online"),contentPadding=pad){
+                        if (actionIcons) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_search),null,Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)) }; Text("Найти",style=compactStyle,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    Button(shape=shape,enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f).heightIn(min = actionHeight).testTag("movie-add"),contentPadding=pad){
+                        if (actionIcons) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_add),null,Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)) }; Text("Добавить",style=compactStyle,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                 } }
                 if(visible.isEmpty()) item{EmptyState("Нет фильмов","Добавьте фильм или измените запрос.")}
                 if(layout=="gallery") items(visible.chunked(columns),key={it.first().id}){row->

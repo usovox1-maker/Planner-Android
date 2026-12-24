@@ -22,6 +22,10 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
+        <receiver android:name="ru.planner.standalone.DateProgressWidget" android:exported="false" android:label="Планировщик — дата и дела">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_date_progress"/>
+        </receiver>
         <receiver android:name="ru.planner.standalone.TodayWidget" android:exported="false" android:label="Сегодня">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today"/>

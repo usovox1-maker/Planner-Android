@@ -45,7 +45,16 @@ class ChesterCatalogTest {
             assets.open("chester/photos/$name").use { BitmapFactory.decodeStream(it, null, options) }
             assertTrue("Invalid bundled JPEG: $name", options.outWidth > 0 && options.outHeight > 0)
         }
-        for (i in 0 until sauces.length()) assertEquals("", sauces.getJSONObject(i).optString("photo"))
+        val credits = JSONObject(assets.open("chester/sauce-photos/credits.json").bufferedReader().use { it.readText() })
+        val sauceIds = (0 until sauces.length()).map { sauces.getJSONObject(it).getString("id") }.toSet()
+        assertEquals(sauceIds, credits.keys().asSequence().toSet())
+        for (id in sauceIds) {
+            val info = credits.getJSONObject(id)
+            assertTrue(info.getString("author").isNotBlank() && info.getString("license").startsWith("http"))
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            assets.open("chester/sauce-photos/$id.png").use { BitmapFactory.decodeStream(it, null, options) }
+            assertTrue("Invalid bundled sauce image: $id", options.outWidth > 0 && options.outHeight > 0)
+        }
     }
 
     @Test fun existingEditsAndDeletedRecipesSurvivePhotoLinking() = runBlocking {
