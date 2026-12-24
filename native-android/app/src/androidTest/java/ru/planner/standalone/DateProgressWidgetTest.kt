@@ -22,7 +22,13 @@ class DateProgressWidgetTest {
         assertEquals(432, first.width)
         assertEquals(432, first.height)
         assertEquals(Color.TRANSPARENT, first.getPixel(0, 0))
-        assertEquals(Color.parseColor("#005B4E"), first.getPixel(20, 216))
+        assertEquals(Color.parseColor("#005B4E"), first.getPixel(216, 20))
+        assertEquals(Color.parseColor("#F5F2E9"), first.getPixel(20, 216))
+        assertEquals(Color.parseColor("#005B4E"), first.getPixel(4, 216))
+        // Same weekday/day and counts in different months must have identical appearance.
+        val january = dateProgressBitmap(DateProgressLabel.from(LocalDate.of(2026, 1, 1), 2, 5))
+        val october = dateProgressBitmap(DateProgressLabel.from(LocalDate.of(2026, 10, 1), 2, 5))
+        org.junit.Assert.assertTrue(january.sameAs(october))
         assertFalse(first.sameAs(differentDate))
         assertFalse(first.sameAs(differentProgress))
     }

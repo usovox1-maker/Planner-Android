@@ -1,7 +1,7 @@
 name: Planner Android CI and release
 on:
   push:
-    branches: ['main', 'release/android-1.2.5-approved']
+    branches: ['main', 'release/android-1.2.6-approved']
     paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
   pull_request:
     branches: ['main']
@@ -138,7 +138,7 @@ jobs:
 
 
   signing-preflight:
-    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.5-approved' && github.event.before == '8f01a06012a35bcd5719793316523415120e0581' && github.event.head_commit.message == 'Release Planner Android 1.2.5 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
+    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.6-approved' && github.event.before == '508b59b9716daac6d52174a2432f823ce16b16af' && github.event.head_commit.message == 'Release Planner Android 1.2.6 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -171,7 +171,7 @@ jobs:
 
 
   sign-apk:
-    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.5-approved' && github.event.before == '8f01a06012a35bcd5719793316523415120e0581' && github.event.head_commit.message == 'Release Planner Android 1.2.5 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
+    if: github.repository == 'usovox1-maker/Planner-Android' && (((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.6-approved' && github.event.before == '508b59b9716daac6d52174a2432f823ce16b16af' && github.event.head_commit.message == 'Release Planner Android 1.2.6 - owner approved')) || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.publish) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/movie-catalog-122')))
     needs: [build, device-tests, signing-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -277,7 +277,7 @@ jobs:
           path: upgrade-evidence/
 
   publish:
-    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.5-approved' && github.event.before == '8f01a06012a35bcd5719793316523415120e0581' && github.event.head_commit.message == 'Release Planner Android 1.2.5 - owner approved'))
+    if: github.repository == 'usovox1-maker/Planner-Android' && ((github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-1.2.6-approved' && github.event.before == '508b59b9716daac6d52174a2432f823ce16b16af' && github.event.head_commit.message == 'Release Planner Android 1.2.6 - owner approved'))
     needs: [sign-apk, upgrade-test]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -306,11 +306,11 @@ jobs:
           test -n "$code" && test -n "$version"
           tag="android-v1-$code"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$GITHUB_REF" = "refs/heads/release/android-1.2.5-approved"
-            test "$code" = 21 && test "$version" = "1.2.5" || exit 1
-            test "$(git rev-parse HEAD^)" = "8f01a06012a35bcd5719793316523415120e0581"
-            test "$(git log -1 --format=%s)" = "Release Planner Android 1.2.5 - owner approved"
-            RELEASE_NOTES="Обновление 1.2.5: согласованный бирюзовый виджет 1×1 с текущей датой, счётчиком выполненных дел и подписью «Планировщик»; установка с экрана «Оформление». Улучшены совместимость резервных копий, конфиденциальность виджетов при защите приложения, повторяющиеся задачи, напоминания и обработка изображений. Сохранены 130 фильмов, 123 блюда Chester, 20 соусов и 577 исходных фотографий. Обновление с 1.2.4 проверено на эмуляторе."
+            test "$GITHUB_REF" = "refs/heads/release/android-1.2.6-approved"
+            test "$code" = 22 && test "$version" = "1.2.6" || exit 1
+            test "$(git rev-parse HEAD^)" = "508b59b9716daac6d52174a2432f823ce16b16af"
+            test "$(git log -1 --format=%s)" = "Release Planner Android 1.2.6 - owner approved"
+            RELEASE_NOTES="Обновление 1.2.6: только оформление значка-виджета «Планировщик — дата и дела» по согласованному образцу. Бирюзовая шапка, светлый фон, крупное число и счётчик задач без месяца и галочки. Остальные функции и данные не изменены. Обновление с 1.2.5 проверено на эмуляторе."
           fi
           if [[ -z "${RELEASE_NOTES//[[:space:]]/}" ]]; then echo "::error::Owner-approved release notes are required"; exit 1; fi
           grep -Fq "PASS: $((code - 1)) -> $code;" upgrade-evidence/result.txt
@@ -320,7 +320,7 @@ jobs:
           fi
           git fetch origin main
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git rev-parse origin/main)" = "8f01a06012a35bcd5719793316523415120e0581"
+            test "$(git rev-parse origin/main)" = "508b59b9716daac6d52174a2432f823ce16b16af"
           else
             test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
           fi
